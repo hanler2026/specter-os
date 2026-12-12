@@ -154,10 +154,37 @@ def specter_cloud_auth(action: str, email: str, password: str, display_name: str
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
-            user_meta = (data.get("user") or {}).get("user_metadata") or {}
+            user_obj = data.get("user") or {}
+            user_id = user_obj.get("id", "")
+            access_token = data.get("access_token", "")
+            user_meta = user_obj.get("user_metadata") or {}
             name = display_name or user_meta.get("display_name") or email.split("@")[0]
-            saved = save_profile(display_name=name, email=email, account_type="specter_id")
-            return 200, {"ok": True, "mode": "specter_id", "profile": saved["profile"]}
+
+            # Sync lightweight profile row into Spectre Cloud (free-tier safe, RLS protected)
+            if user_id and access_token:
+                try:
+                    prof_req = urllib.request.Request(
+                        f"{backend['url']}/rest/v1/profiles",
+                        data=json.dumps({
+                            "id": user_id,
+                            "username": email.split("@")[0].lower(),
+                            "display_name": name,
+                        }).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "apikey": backend["key"],
+                            "Authorization": f"Bearer {access_token}",
+                            "Prefer": "resolution=merge-duplicates",
+                        },
+                        method="POST",
+                    )
+                    urllib.request.urlopen(prof_req, timeout=10).close()
+                except Exception:
+                    pass
+
+            # Cache profile & local lock screen credentials offline so future boots work with zero internet
+            saved = save_profile(display_name=name, email=email, lock_pin=password, account_type="specter_id")
+            return 200, {"ok": True, "mode": "specter_id", "message": "Signed in to Spectre ID (cached for offline unlock).", "profile": saved["profile"]}
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
         try:
