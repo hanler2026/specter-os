@@ -1,0 +1,7 @@
+#!/bin/bash
+set -e
+
+echo "[Specter OS] Installing Ollama local AI engine (uncensored/open-weight model runner)..."
+if command -v curl >/dev/null 2>&1; then
+  curl -fsSL https://ollama.com/install.sh | sh || echo "[Specter OS] Warning: Ollama install skipped during chroot; installable post-boot."
+fi

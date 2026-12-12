@@ -1,0 +1,65 @@
+# Specter OS v0.1 (Developer & Student Edition) — Package Manifest
+
+# Core Live Boot, Installer (Dual-Boot + Full Disk), & Networking
+live-boot
+live-config
+live-config-systemd
+calamares
+calamares-settings-debian
+os-prober
+efibootmgr
+grub-efi-amd64-bin
+grub-pc-bin
+network-manager
+network-manager-gnome
+bluez
+pipewire-audio
+wpasupplicant
+firmware-linux-free
+sudo
+policykit-1-gnome
+
+# GNOME Wayland Desktop + macOS/Windows Hybrid Liquid Glass Extensions
+gnome-core
+gdm3
+gnome-tweaks
+gnome-shell-extension-dashtodock
+gnome-shell-extension-arc-menu
+gnome-shell-extension-appindicator
+papirus-icon-theme
+fonts-inter
+fonts-jetbrains-mono
+xdg-desktop-portal-gnome
+
+# Universal App Compatibility (Windows Wine, Linux Flatpak, Web/PWA Chromium)
+wine
+wine64
+winetricks
+flatpak
+gnome-software-plugin-flatpak
+fuse3
+chromium
+
+# Developer & Student Toolchain (v1 Dev Edition)
+git
+python3
+python3-pip
+python3-venv
+nodejs
+npm
+build-essential
+cmake
+pkg-config
+neovim
+tmux
+curl
+wget
+jq
+ripgrep
+fzf
+htop
+podman
+ca-certificates
+gnupg
+lsb-release
+zstd

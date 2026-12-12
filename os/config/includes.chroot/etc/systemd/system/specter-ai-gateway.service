@@ -1,0 +1,13 @@
+[Unit]
+Description=Specter AI Local Gateway & Control Center Server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/specter/specter-ai/gateway.py
+Restart=on-failure
+RestartSec=3
+Environment=SPECTER_AI_PORT=11435
+
+[Install]
+WantedBy=multi-user.target

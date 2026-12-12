@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Specter Bridge — Universal App Runner for Specter OS.
+
+Routes .apk (Android/Waydroid), .exe/.msi (Windows/Wine), .AppImage, .deb,
+Flatpak, and Web/PWA applications through one clean CLI & file-association handler.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+WINE_PREFIX = Path.home() / ".local" / "share" / "specter-bridge" / "wineprefix"
+PWA_DIR = Path.home() / ".local" / "share" / "applications"
+
+
+def _run(cmd: list[str], env: dict[str, str] | None = None) -> int:
+    print(f"[specter-bridge] Running: {' '.join(cmd)}")
+    try:
+        return subprocess.run(cmd, env=env).returncode
+    except FileNotFoundError:
+        print(f"[specter-bridge] Command not found: {cmd[0]}", file=sys.stderr)
+        return 127
+
+
+def cmd_status(_args: argparse.Namespace) -> int:
+    print("=== Specter Bridge — Universal App Runtimes ===")
+    print(f"Host OS       : {platform.system()} ({platform.machine()})")
+    print(f"Android (APK) : {'READY (Waydroid)' if shutil.which('waydroid') else 'NOT INSTALLED (run on Specter OS)'}")
+    print(f"Windows (EXE) : {'READY (Wine)' if (shutil.which('wine') or shutil.which('wine64')) else 'NOT INSTALLED'}")
+    print(f"Linux Flatpak : {'READY' if shutil.which('flatpak') else 'NOT INSTALLED'}")
+    print(f"Apple / PWA   : {'Darling + PWA' if shutil.which('darling') else 'PWA Web-App Wrapper Ready'}")
+    return 0
+
+
+def _ensure_waydroid_ready() -> bool:
+    if not shutil.which("waydroid"):
+        print("Error: Waydroid is not installed on this system.", file=sys.stderr)
+        return False
+    cfg_file = Path("/var/lib/waydroid/waydroid.cfg")
+    if not cfg_file.exists():
+        print("[specter-bridge] First-time Android setup: initializing Waydroid image (GAPPS)...")
+        rc = _run(["pkexec", "waydroid", "init", "-s", "GAPPS", "-f"])
+        if rc != 0:
+            print("Hint: You can also run `sudo waydroid init -s VANILLA` manually.", file=sys.stderr)
+            return False
+    _run(["pkexec", "systemctl", "start", "waydroid-container"])
+    return True
+
+
+def handle_apk(path: Path) -> int:
+    if not _ensure_waydroid_ready():
+        return 1
+    print(f"[specter-bridge] Installing Android APK via Waydroid: {path.name}")
+    rc = _run(["waydroid", "app", "install", str(path)])
+    if rc == 0:
+        print("[specter-bridge] APK installed! Launching Waydroid UI...")
+        _run(["waydroid", "show-full-ui"])
+    return rc
+
+
+def handle_windows(path: Path) -> int:
+    wine_bin = shutil.which("wine") or shutil.which("wine64")
+    if not wine_bin:
+        print("Error: Wine is not installed on this system.", file=sys.stderr)
+        return 1
+    WINE_PREFIX.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["WINEPREFIX"] = str(WINE_PREFIX)
+    if path.suffix.lower() == ".msi":
+        return _run([wine_bin, "msiexec", "/i", str(path)], env=env)
+    return _run([wine_bin, str(path)], env=env)
+
+
+def handle_appimage(path: Path) -> int:
+    if os.name != "nt":
+        os.chmod(path, path.stat().st_mode | 0o111)
+    return _run([str(path)])
+
+
+def handle_deb(path: Path) -> int:
+    return _run(["pkexec", "apt-get", "install", "-y", str(path)])
+
+
+def cmd_open(args: argparse.Namespace) -> int:
+    target = Path(args.file).expanduser().resolve()
+    if not target.exists():
+        print(f"Error: File not found: {target}", file=sys.stderr)
+        return 1
+    ext = target.suffix.lower()
+    if ext == ".apk":
+        return handle_apk(target)
+    if ext in (".exe", ".msi"):
+        return handle_windows(target)
+    if ext == ".appimage":
+        return handle_appimage(target)
+    if ext == ".deb":
+        return handle_deb(target)
+    if ext == ".flatpakref":
+        return _run(["flatpak", "install", "-y", str(target)])
+    print(f"Unsupported extension '{ext}'. Supported: .apk, .exe, .msi, .AppImage, .deb, .flatpakref")
+    return 1
+
+
+def cmd_android(args: argparse.Namespace) -> int:
+    if args.action == "init":
+        return 0 if _ensure_waydroid_ready() else 1
+    if args.action == "launch":
+        if not _ensure_waydroid_ready():
+            return 1
+        return _run(["waydroid", "show-full-ui"])
+    if args.action == "list":
+        return _run(["waydroid", "app", "list"])
+    return 1
+
+
+def cmd_pwa(args: argparse.Namespace) -> int:
+    browser = (
+        shutil.which("chromium")
+        or shutil.which("google-chrome")
+        or shutil.which("brave-browser")
+        or shutil.which("firefox")
+    )
+    if not browser:
+        print("Warning: No supported browser found in PATH; writing desktop entry using xdg-open.")
+        exec_cmd = f"xdg-open {args.url}"
+    elif "firefox" in browser:
+        exec_cmd = f"{browser} --new-window {args.url}"
+    else:
+        exec_cmd = f"{browser} --app={args.url}"
+
+    slug = "".join(c.lower() if c.isalnum() else "-" for c in args.name).strip("-")
+    PWA_DIR.mkdir(parents=True, exist_ok=True)
+    desktop_file = PWA_DIR / f"specter-pwa-{slug}.desktop"
+    desktop_file.write_text(
+        "\n".join(
+            [
+                "[Desktop Entry]",
+                "Version=1.0",
+                "Type=Application",
+                f"Name={args.name}",
+                f"Comment=Specter Web App ({args.url})",
+                f"Exec={exec_cmd}",
+                "Icon=web-browser",
+                "Terminal=false",
+                "Categories=Network;WebBrowser;SpecterApp;",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    print(f"Created native dock launcher: {desktop_file}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="specter-app", description="Specter OS Universal App Bridge")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("status", help="Show installed universal app runtimes")
+
+    p_open = sub.add_parser("open", aliases=["install", "run"], help="Run or install .apk, .exe, .msi, .AppImage, .deb")
+    p_open.add_argument("file", help="Path to application package")
+
+    p_android = sub.add_parser("android", help="Manage Android (Waydroid) subsystem")
+    p_android.add_argument("action", choices=["init", "launch", "list"])
+
+    p_pwa = sub.add_parser("pwa", help="Create a standalone desktop app from a URL (e.g. WhatsApp Web)")
+    p_pwa.add_argument("name", help="App display name")
+    p_pwa.add_argument("url", help="Target URL")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "status":
+        return cmd_status(args)
+    if args.command in ("open", "install", "run"):
+        return cmd_open(args)
+    if args.command == "android":
+        return cmd_android(args)
+    if args.command == "pwa":
+        return cmd_pwa(args)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

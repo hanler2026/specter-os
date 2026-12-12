@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Specter Control Center
+Comment=Manage Specter AI (Local/BYOK/ON-OFF) and Universal Apps (Android/Windows/Linux)
+Exec=chromium --app=http://127.0.0.1:11435 --class=SpecterControlCenter
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;Development;
+StartupWMClass=SpecterControlCenter

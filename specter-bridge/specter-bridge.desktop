@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Specter Bridge App Runner
+Comment=Run Android (.apk), Windows (.exe/.msi), and Linux AppImage apps on Specter OS
+Exec=/usr/local/bin/specter-app open %f
+Icon=system-software-install
+Terminal=true
+Type=Application
+NoDisplay=true
+MimeType=application/vnd.android.package-archive;application/x-ms-dos-executable;application/x-msi;application/x-executable;

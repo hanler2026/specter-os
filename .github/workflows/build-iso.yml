@@ -1,0 +1,61 @@
+name: Build Specter OS ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Debian base suite (bookworm or trixie)"
+        required: false
+        default: "bookworm"
+  push:
+    branches: [main]
+    paths:
+      - "os/**"
+      - "specter-ai/**"
+      - "specter-bridge/**"
+      - "specter-ui/**"
+      - "VERSION"
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Specter OS repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h
+
+      - name: Install live-build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            live-build \
+            debootstrap \
+            debian-archive-keyring \
+            squashfs-tools \
+            xorriso \
+            isolinux \
+            syslinux-efi \
+            grub-pc-bin \
+            grub-efi-amd64-bin \
+            mtools \
+            dosfstools
+
+      - name: Build Specter OS Bootable ISO
+        env:
+          SPECTER_SUITE: ${{ github.event.inputs.suite || 'bookworm' }}
+        run: |
+          chmod +x os/build.sh
+          sudo -E ./os/build.sh
+
+      - name: Upload Specter OS ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: specter-os-iso
+          path: |
+            dist/*.iso
+            dist/*.sha256
+          retention-days: 14

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Specter OS — Control Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="ambient-bg">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="shell">
+    <!-- Top Glass Bar (macOS/Windows Hybrid) -->
+    <header class="topbar glass">
+      <div class="brand">
+        <div class="logo-dot"></div>
+        <div>
+          <h1>Specter OS</h1>
+          <span class="subtitle">v0.1 Developer &amp; Student Edition</span>
+        </div>
+      </div>
+
+      <div class="master-ai-control">
+        <span id="ai-status-pill" class="pill pill-on">AI: HYBRID</span>
+        <label class="switch" title="Master AI ON/OFF Switch">
+          <input type="checkbox" id="master-ai-toggle" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Sidebar Navigation -->
+      <aside class="sidebar glass">
+        <nav>
+          <button class="nav-btn active" data-tab="chat">
+            <span class="icon">✦</span> Specter AI Chat
+          </button>
+          <button class="nav-btn" data-tab="models">
+            <span class="icon">◈</span> Local Models
+          </button>
+          <button class="nav-btn" data-tab="keys">
+            <span class="icon">⚿</span> BYOK API Keys
+          </button>
+          <button class="nav-btn" data-tab="apps">
+            <span class="icon">⊞</span> Universal Apps
+          </button>
+        </nav>
+
+        <div class="mode-card glass-inner">
+          <div class="label">AI Routing Mode</div>
+          <div class="mode-grid" id="mode-buttons">
+            <button data-mode="off">OFF</button>
+            <button data-mode="local">Local</button>
+            <button data-mode="cloud">Cloud</button>
+            <button data-mode="hybrid" class="active">Hybrid</button>
+          </div>
+          <p class="hint">Switch AI completely off anytime to stop local models &amp; block all AI requests.</p>
+        </div>
+      </aside>
+
+      <!-- Main Content Panel -->
+      <main class="main-panel glass">
+        <!-- TAB 1: AI CHAT -->
+        <section id="tab-chat" class="tab-view active">
+          <div class="panel-header">
+            <div>
+              <h2>Specter AI Workspace</h2>
+              <p class="muted">Run uncensored local models via Ollama or connect your own cloud API keys.</p>
+            </div>
+            <div class="chat-controls">
+              <select id="chat-target" class="glass-input">
+                <option value="">Target: Auto (Mode)</option>
+                <option value="local">Force Local (Ollama)</option>
+                <option value="cloud">Force Cloud (BYOK)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="ai-off-banner" class="banner hidden">
+            <strong>Specter AI is OFF.</strong> Local AI services are paused and all AI endpoints are locked. Toggle the Master Switch in the top-right whenever you want AI back.
+          </div>
+
+          <div id="chat-log" class="chat-log glass-inner">
+            <div class="msg assistant">
+              <div class="msg-meta">Specter AI</div>
+              <div class="msg-body">Welcome to Specter OS. Ask me anything, pull an uncensored local model in <strong>Local Models</strong>, or add your own key in <strong>BYOK API Keys</strong>.</div>
+            </div>
+          </div>
+
+          <form id="chat-form" class="chat-form">
+            <input
+              id="chat-input"
+              type="text"
+              class="glass-input"
+              placeholder="Ask Specter AI about code, Linux commands, or anything..."
+              autocomplete="off"
+            />
+            <button type="submit" id="chat-send" class="btn-primary">Send</button>
+          </form>
+        </section>
+
+        <!-- TAB 2: LOCAL MODELS -->
+        <section id="tab-models" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Local Models (Ollama / GGUF)</h2>
+              <p class="muted">100% private, offline, and uncensored-ready models running directly on your hardware.</p>
+            </div>
+            <span id="ollama-badge" class="pill pill-off">Ollama: Checking...</span>
+          </div>
+
+          <div class="pull-bar">
+            <input id="custom-model-input" class="glass-input" type="text" placeholder="Enter any Ollama model tag (e.g. dolphin-mistral, qwen2.5-coder:7b)" />
+            <button id="pull-custom-btn" class="btn-primary">Pull Model</button>
+          </div>
+          <div id="pull-status" class="muted small"></div>
+
+          <h3 class="section-title">Installed on This Machine</h3>
+          <div id="installed-models" class="card-grid"></div>
+
+          <h3 class="section-title">Recommended Developer &amp; Uncensored Models</h3>
+          <div id="recommended-models" class="card-grid"></div>
+        </section>
+
+        <!-- TAB 3: BYOK API KEYS -->
+        <section id="tab-keys" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Bring Your Own API Key (BYOK)</h2>
+              <p class="muted">Keys are stored locally in your user config with 0600 permissions—never sent anywhere except the provider you choose.</p>
+            </div>
+          </div>
+          <div id="providers-list" class="provider-list"></div>
+        </section>
+
+        <!-- TAB 4: UNIVERSAL APPS (SPECTER BRIDGE) -->
+        <section id="tab-apps" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Specter Bridge — Universal App Compatibility</h2>
+              <p class="muted">Run Linux, Android (.apk), Windows (.exe/.msi), and Web/PWA apps side-by-side.</p>
+            </div>
+          </div>
+
+          <div id="bridge-grid" class="card-grid"></div>
+
+          <div class="glass-inner guide-box">
+            <h3>Quick Commands in Specter OS</h3>
+            <ul>
+              <li><strong>Install WhatsApp or any Android APK:</strong> Double-click the <code>.apk</code> file or run <code>specter-app install whatsapp.apk</code></li>
+              <li><strong>Run Windows Apps (.exe / .msi):</strong> Double-click the installer or run <code>specter-app run setup.exe</code></li>
+              <li><strong>Create Native Dock Web App:</strong> <code>specter-app pwa "WhatsApp" "https://web.whatsapp.com"</code></li>
+              <li><strong>Toggle AI from Terminal:</strong> <code>specter-ai off</code> or <code>specter-ai on</code></li>
+            </ul>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

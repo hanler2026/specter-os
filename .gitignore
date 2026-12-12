@@ -1,0 +1,26 @@
+# Build outputs & ISO artifacts
+dist/
+os/build/
+os/.build/
+os/cache/
+os/chroot/
+os/binary/
+*.iso
+*.img
+*.squashfs
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets & user configs
+.env
+config.local.json
+*.key
+
+# OS noise
+.DS_Store
+Thumbs.db

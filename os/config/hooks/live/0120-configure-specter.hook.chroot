@@ -1,0 +1,52 @@
+#!/bin/bash
+set -e
+
+echo "[Specter OS] Configuring Specter AI, Specter Bridge, Liquid Glass GNOME, and Dual-Boot..."
+
+# Install optional Liquid Glass GNOME blur extension if available in suite
+apt-get install -y gnome-shell-extension-blur-my-shell || true
+
+# Make CLI tools executable and available in PATH
+chmod +x /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py /opt/specter/specter-bridge/specter_app.py
+ln -sf /opt/specter/specter-ai/cli.py /usr/local/bin/specter-ai
+ln -sf /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-app
+
+# Install Specter Bridge desktop MIME handler (.apk, .exe, .msi)
+cp /opt/specter/specter-bridge/specter-bridge.desktop /usr/share/applications/specter-bridge.desktop
+update-desktop-database /usr/share/applications || true
+
+# Enable Specter AI Gateway service (respects Master ON/OFF switch)
+systemctl enable specter-ai-gateway.service || true
+
+# Add Flathub for Linux apps (including Bottles, VS Code, etc.)
+if command -v flatpak >/dev/null 2>&1; then
+  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+fi
+
+# Enable dual-boot detection (Windows side-by-side) in GRUB
+mkdir -p /etc/default/grub.d
+cat <<'EOF' > /etc/default/grub.d/99-specter-dualboot.cfg
+GRUB_DISABLE_OS_PROBER=false
+GRUB_DISTRIBUTOR="Specter OS"
+EOF
+
+# Set Calamares branding to Specter OS if settings.conf exists
+if [ -f /etc/calamares/settings.conf ]; then
+  sed -i 's/^branding:.*/branding: specter/' /etc/calamares/settings.conf || true
+fi
+
+# Brand /etc/os-release
+cat <<'EOF' > /etc/os-release
+PRETTY_NAME="Specter OS 0.1 (Developer & Student Edition)"
+NAME="Specter OS"
+VERSION_ID="0.1"
+VERSION="0.1 (Developer Edition)"
+ID=specter
+ID_LIKE=debian
+HOME_URL="https://github.com/specter-os/specter-os"
+EOF
+
+# Compile GNOME Liquid Glass dconf database
+dconf update || true
+
+echo "[Specter OS] Chroot configuration complete."

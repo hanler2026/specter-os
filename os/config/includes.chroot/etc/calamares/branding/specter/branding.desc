@@ -1,0 +1,31 @@
+---
+componentName: specter
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 1000px,640px
+windowPlacement: center
+
+strings:
+    productName:         Specter OS
+    shortProductName:    Specter OS
+    version:             0.1 Developer Edition
+    shortVersion:        0.1-dev
+    versionedName:       Specter OS 0.1 (Developer & Student Edition)
+    shortVersionedName:  Specter OS 0.1
+    bootloaderEntryName: Specter OS
+    productUrl:          https://github.com/specter-os/specter-os
+    supportUrl:          https://github.com/specter-os/specter-os/issues
+    knownIssuesUrl:      https://github.com/specter-os/specter-os/issues
+    releaseNotesUrl:     https://github.com/specter-os/specter-os/releases
+
+images:
+    productWallpaper:    "/usr/share/backgrounds/specter-liquid-glass.svg"
+
+slideshowAPI: 2
+
+style:
+   sidebarBackground:    "#070b14"
+   sidebarText:          "#e2e8f0"
+   sidebarTextSelect:    "#38bdf8"
+   sidebarTextCurrent:   "#38bdf8"
