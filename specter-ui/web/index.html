@@ -369,8 +369,8 @@
         <section id="tab-studio" class="tab-view">
           <div class="panel-header">
             <div>
-              <h2>Specter Studio — Agentic Coding &amp; OS Harness</h2>
-              <p class="muted">Fused with the open-source OpenCode engine + Specter AI Gateway (Local Uncensored Ollama &amp; BYOK), full tool calling, LSP, and native dock app installer.</p>
+              <h2>Spectre Studio — Autonomous Coding &amp; OS Harness</h2>
+              <p class="muted">Native Spectre AI coding engine (Local Uncensored Ollama &amp; BYOK), full tool calling, file tree, code editor, shell automation, and native dock app installer.</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn-primary" onclick="launchTool('specter_studio_ide')">Launch Full Studio IDE</button>
@@ -382,8 +382,16 @@
 
           <div class="pull-bar">
             <select id="studio-project-select" class="glass-input" style="max-width:210px;"></select>
-            <input id="studio-prompt" class="glass-input" type="text" placeholder="Tell Specter Studio Agent what to build, debug, or automate..." />
+            <input id="studio-prompt" class="glass-input" type="text" placeholder="Tell Spectre Studio Agent what to build, debug, or automate..." />
             <button id="studio-build-btn" class="btn-primary">Run Agent</button>
+          </div>
+          <div class="glass-inner" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span class="muted small">Need an AI model ready? Pull a fast 1 GB offline model or plug in an API key:</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn-secondary" onclick="pullModel('qwen2.5:1.5b')">Pull Fast Offline (1 GB)</button>
+              <button class="btn-secondary" onclick="pullModel('dolphin-phi')">Pull Uncensored (1.6 GB)</button>
+              <button class="btn-primary" onclick="document.querySelector('.nav-btn[data-tab=keys]')?.click()">Add API Key</button>
+            </div>
           </div>
           <div id="studio-status" class="muted small"></div>
 

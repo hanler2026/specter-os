@@ -183,9 +183,9 @@ def execute_action(action_type: str, args: dict[str, Any]) -> dict[str, Any]:
         bin_map = {
             "browser": "chromium",
             "spectre browser": "chromium",
-            "files": "nautilus",
-            "explorer": "nautilus",
-            "terminal": "gnome-terminal",
+            "files": "thunar",
+            "explorer": "thunar",
+            "terminal": "foot",
             "powershell": "pwsh",
             "vlc": "vlc",
             "gimp": "gimp",

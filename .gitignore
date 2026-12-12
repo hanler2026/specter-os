@@ -18,8 +18,11 @@ venv/
 
 # Secrets & user configs
 .env
+.env.local
 config.local.json
 *.key
+*SupaBase*
+*supabase-secrets*
 
 # OS noise
 .DS_Store

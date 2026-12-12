@@ -287,17 +287,25 @@ function renderStatus() {
     .join("");
 }
 
-async function pullModel(name) {
+window.pullModel = async function pullModel(name) {
   const statusEl = document.getElementById("pull-status");
-  statusEl.textContent = `Pulling ${name} from Ollama...`;
+  const studioEl = document.getElementById("studio-status");
+  const msg = `Downloading ${name} via Ollama...`;
+  if (statusEl) statusEl.textContent = msg;
+  if (studioEl) studioEl.textContent = msg;
   const res = await api("/api/models/pull", "POST", { model: name });
   if (res.ok) {
-    statusEl.textContent = `Successfully pulled ${name}!`;
+    await api("/api/config", "POST", { local_model: name });
+    const okMsg = `Ready! ${name} downloaded and set as your active local AI model.`;
+    if (statusEl) statusEl.textContent = okMsg;
+    if (studioEl) studioEl.textContent = okMsg;
     await refresh();
   } else {
-    statusEl.textContent = `Pull failed: ${res.data.error || "Check that Ollama is running and Wi-Fi is connected."}`;
+    const errMsg = `Pull failed: ${res.data.error || "Ensure Wi-Fi is connected and Ollama is running."}`;
+    if (statusEl) statusEl.textContent = errMsg;
+    if (studioEl) studioEl.textContent = errMsg;
   }
-}
+};
 
 async function refresh() {
   const res = await api("/api/status");
@@ -947,8 +955,19 @@ document.getElementById("chat-form").onsubmit = async (e) => {
     chatHistory.push({ role: "assistant", content: reply });
     appendMessage("assistant", reply, `${res.data.backend} · ${res.data.model}`);
   } else {
-    appendMessage("error", res.data.error || "Request failed", "Specter AI");
+    appendMessage("error", res.data.error || "Request failed", "Spectre AI");
   }
 };
 
 refresh();
+
+// Support opening directly to a tab or standalone app window from Spectre Desktop Shell
+const params = new URLSearchParams(window.location.search);
+if (params.get("standalone") === "1") {
+  document.body.classList.add("standalone-app");
+}
+const initTab = params.get("tab");
+if (initTab) {
+  const targetBtn = document.querySelector(`.nav-btn[data-tab="${initTab}"]`);
+  if (targetBtn) targetBtn.click();
+}

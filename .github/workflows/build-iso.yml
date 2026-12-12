@@ -6,7 +6,7 @@ on:
       suite:
         description: "Debian base suite (bookworm or trixie)"
         required: false
-        default: "bookworm"
+        default: "trixie"
   push:
     branches: [main]
     paths:
@@ -60,7 +60,7 @@ jobs:
 
       - name: Build Specter OS Bootable ISO
         env:
-          SPECTER_SUITE: ${{ github.event.inputs.suite || 'bookworm' }}
+          SPECTER_SUITE: ${{ github.event.inputs.suite || 'trixie' }}
         run: |
           docker run --rm --privileged \
             -e SPECTER_SUITE="${SPECTER_SUITE}" \

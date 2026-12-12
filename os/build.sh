@@ -8,7 +8,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OS_DIR="${ROOT_DIR}/os"
 DIST_DIR="${ROOT_DIR}/dist"
 VERSION="$(cat "${ROOT_DIR}/VERSION" | tr -d '[:space:]')"
-SUITE="${SPECTER_SUITE:-bookworm}"
+SUITE="${SPECTER_SUITE:-trixie}"
 ISO_NAME="specter-os-${VERSION}-amd64.iso"
 
 if [ "$(id -u)" -ne 0 ]; then

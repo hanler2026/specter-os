@@ -178,7 +178,7 @@
     async function finishSetup(mode) {
       await api("/api/config", "POST", { mode, enabled: mode !== "off" });
       await api("/api/account/profile", "POST", { mark_setup_complete: true });
-      window.location.href = "/";
+      window.location.href = "/desktop.html";
     }
     document.getElementById("wiz-scan").onclick = scanWifi;
   </script>

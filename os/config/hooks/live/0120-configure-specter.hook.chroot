@@ -1,26 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "[Specter OS] Configuring Specter AI, Specter Bridge, Liquid Glass GNOME, and Dual-Boot..."
-
-# Install Liquid Glass GNOME extensions, Desktop Icons (DING), Plymouth boot splash, and helpers resiliently
-for pkg in \
-  gnome-shell-extension-dashtodock \
-  gnome-shell-extension-arc-menu \
-  gnome-shell-extension-appindicator \
-  gnome-shell-extension-blur-my-shell \
-  gnome-shell-extension-desktop-icons-ng \
-  gnome-shell-extensions \
-  plymouth \
-  plymouth-themes \
-  papirus-icon-theme \
-  fonts-inter \
-  fonts-jetbrains-mono \
-  gnome-software-plugin-flatpak \
-  winetricks \
-  policykit-1-gnome; do
-  apt-get install -y "$pkg" || echo "[Specter OS] Optional package skipped: $pkg"
-done
+echo "[Specter OS] Configuring Spectre OS v0.3 (labwc Wayland Shell, Plymouth, Auto-login, Dual-Boot)..."
 
 # Configure Spectre OS Black & Gold Plymouth Boot Splash
 cp /usr/share/backgrounds/spectre/spectre-boot-splash.jpg /usr/share/plymouth/themes/spectre/spectre-boot-splash.jpg || true
@@ -28,20 +9,16 @@ if command -v plymouth-set-default-theme >/dev/null 2>&1; then
   plymouth-set-default-theme spectre || true
 fi
 
-# Install PowerShell 7 (pwsh) for Windows-style scripting alongside Bash/Zsh
-if ! command -v pwsh >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
-  mkdir -p /opt/microsoft/powershell/7
-  curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/powershell-7.4.6-linux-x64.tar.gz" -o /tmp/pwsh.tar.gz || true
-  if [ -f /tmp/pwsh.tar.gz ]; then
-    tar -xzf /tmp/pwsh.tar.gz -C /opt/microsoft/powershell/7 || true
-    chmod +x /opt/microsoft/powershell/7/pwsh || true
-    ln -sf /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh || true
-    rm -f /tmp/pwsh.tar.gz
-  fi
-fi
+# Enable automatic TTY1 login into labwc -> Spectre Desktop Shell (no Linux login prompt!)
+mkdir -p /etc/systemd/system/getty@tty1.service.d
+cat <<'EOF' > /etc/systemd/system/getty@tty1.service.d/autologin.conf
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin specter --noclear %I $TERM
+EOF
 
-# Make CLI tools, recovery console & session init executable and available in PATH
-chmod +x /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-session-init /usr/local/bin/spectre-recovery /usr/local/bin/spectre-dev
+# Make labwc autostart & CLI tools executable
+chmod +x /etc/skel/.config/labwc/autostart /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-session-init /usr/local/bin/spectre-recovery /usr/local/bin/spectre-dev
 ln -sf /opt/specter/specter-ai/cli.py /usr/local/bin/specter-ai
 ln -sf /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-app
 
@@ -49,9 +26,16 @@ ln -sf /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-app
 chmod 0440 /etc/sudoers.d/99-specter-nopasswd || true
 visudo -cf /etc/sudoers.d/99-specter-nopasswd || rm -f /etc/sudoers.d/99-specter-nopasswd
 
-# Replace default Debian avatar with official Spectre OS Gold Emblem
-mkdir -p /etc/skel
-cp /usr/share/pixmaps/spectre/spectre-emblem.png /etc/skel/.face || true
+# Brand /etc/os-release cleanly as Spectre OS 0.3
+cat <<'EOF' > /etc/os-release
+PRETTY_NAME="Spectre OS 0.3 — Limitless by Design"
+NAME="Spectre OS"
+VERSION_ID="0.3"
+VERSION="0.3 (Custom Shell Edition)"
+ID=specter
+ID_LIKE=debian
+HOME_URL="https://github.com/hanler2026/specter-os"
+EOF
 
 # Install Specter Bridge desktop MIME handler (.apk, .exe, .msi)
 cp /opt/specter/specter-bridge/specter-bridge.desktop /usr/share/applications/specter-bridge.desktop
