@@ -5,9 +5,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y \
     live-build \
     debootstrap \
+    debian-archive-keyring \
     squashfs-tools \
     xorriso \
     isolinux \
+    syslinux-common \
     syslinux-efi \
     grub-pc-bin \
     grub-efi-amd64-bin \

@@ -3,8 +3,20 @@ set -e
 
 echo "[Specter OS] Configuring Specter AI, Specter Bridge, Liquid Glass GNOME, and Dual-Boot..."
 
-# Install optional Liquid Glass GNOME blur extension if available in suite
-apt-get install -y gnome-shell-extension-blur-my-shell || true
+# Install Liquid Glass GNOME extensions, icon themes, fonts, and optional helpers resiliently
+for pkg in \
+  gnome-shell-extension-dashtodock \
+  gnome-shell-extension-arc-menu \
+  gnome-shell-extension-appindicator \
+  gnome-shell-extension-blur-my-shell \
+  papirus-icon-theme \
+  fonts-inter \
+  fonts-jetbrains-mono \
+  gnome-software-plugin-flatpak \
+  winetricks \
+  policykit-1-gnome; do
+  apt-get install -y "$pkg" || echo "[Specter OS] Optional package skipped: $pkg"
+done
 
 # Make CLI tools executable and available in PATH
 chmod +x /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py /opt/specter/specter-bridge/specter_app.py

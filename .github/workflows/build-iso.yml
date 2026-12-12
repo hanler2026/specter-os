@@ -14,6 +14,8 @@ on:
       - "specter-ai/**"
       - "specter-bridge/**"
       - "specter-ui/**"
+      - "Dockerfile.builder"
+      - ".github/workflows/build-iso.yml"
       - "VERSION"
 
 jobs:
@@ -25,31 +27,25 @@ jobs:
 
       - name: Free disk space on runner
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
           df -h
 
-      - name: Install live-build toolchain
+      - name: Build Debian live-build container
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            live-build \
-            debootstrap \
-            debian-archive-keyring \
-            squashfs-tools \
-            xorriso \
-            isolinux \
-            syslinux-efi \
-            grub-pc-bin \
-            grub-efi-amd64-bin \
-            mtools \
-            dosfstools
+          docker build -t specter-os-builder -f Dockerfile.builder .
 
       - name: Build Specter OS Bootable ISO
         env:
           SPECTER_SUITE: ${{ github.event.inputs.suite || 'bookworm' }}
         run: |
-          chmod +x os/build.sh
-          sudo -E ./os/build.sh
+          docker run --rm --privileged \
+            -e SPECTER_SUITE="${SPECTER_SUITE}" \
+            -v "${{ github.workspace }}:/workspace" \
+            specter-os-builder
+
+      - name: Verify ISO output
+        run: |
+          ls -lh dist/
 
       - name: Upload Specter OS ISO Artifact
         uses: actions/upload-artifact@v4

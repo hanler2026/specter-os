@@ -1,4 +1,4 @@
-# Specter OS v0.1 (Developer & Student Edition) — Package Manifest
+# Specter OS v0.1 (Developer & Student Edition) — Core Package Manifest
 
 # Core Live Boot, Installer (Dual-Boot + Full Disk), & Networking
 live-boot
@@ -17,26 +17,17 @@ pipewire-audio
 wpasupplicant
 firmware-linux-free
 sudo
-policykit-1-gnome
 
-# GNOME Wayland Desktop + macOS/Windows Hybrid Liquid Glass Extensions
+# GNOME Wayland Desktop
 gnome-core
 gdm3
 gnome-tweaks
-gnome-shell-extension-dashtodock
-gnome-shell-extension-arc-menu
-gnome-shell-extension-appindicator
-papirus-icon-theme
-fonts-inter
-fonts-jetbrains-mono
 xdg-desktop-portal-gnome
 
 # Universal App Compatibility (Windows Wine, Linux Flatpak, Web/PWA Chromium)
 wine
 wine64
-winetricks
 flatpak
-gnome-software-plugin-flatpak
 fuse3
 chromium
 
