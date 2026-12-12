@@ -1,0 +1,9 @@
+{
+  "name": "Spectre Mobile Companion",
+  "short_name": "Spectre",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#050608",
+  "theme_color": "#f5b027",
+  "description": "Control your Spectre OS PC, Spectre AI, Wall Street Edge, and Spectre Drop from Android or iOS."
+}

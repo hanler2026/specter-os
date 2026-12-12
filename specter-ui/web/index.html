@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Specter OS — Control Center</title>
+  <title>Specter OS — Settings &amp; Control Center</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -14,13 +14,13 @@
   </div>
 
   <div class="shell">
-    <!-- Top Glass Bar (macOS/Windows Hybrid) -->
+    <!-- Top Glass Bar -->
     <header class="topbar glass">
       <div class="brand">
-        <div class="logo-dot"></div>
+        <img src="/assets/spectre-emblem.png" alt="Spectre OS" class="brand-emblem" />
         <div>
-          <h1>Specter OS</h1>
-          <span class="subtitle">v0.1 Developer &amp; Student Edition</span>
+          <h1>SPECTRE <span>OS</span></h1>
+          <span class="subtitle" id="profile-greeting">Limitless by Design — v0.2 Developer Edition</span>
         </div>
       </div>
 
@@ -34,21 +34,25 @@
     </header>
 
     <div class="workspace">
-      <!-- Sidebar Navigation -->
+      <!-- Sidebar Navigation (Full OS Ecosystem) -->
       <aside class="sidebar glass">
         <nav>
-          <button class="nav-btn active" data-tab="chat">
-            <span class="icon">✦</span> Specter AI Chat
-          </button>
-          <button class="nav-btn" data-tab="models">
-            <span class="icon">◈</span> Local Models
-          </button>
-          <button class="nav-btn" data-tab="keys">
-            <span class="icon">⚿</span> BYOK API Keys
-          </button>
-          <button class="nav-btn" data-tab="apps">
-            <span class="icon">⊞</span> Universal Apps
-          </button>
+          <button class="nav-btn active" data-tab="system">System &amp; Settings</button>
+          <button class="nav-btn" data-tab="aura">AURA Assistant</button>
+          <button class="nav-btn" data-tab="store">Spectre Store</button>
+          <button class="nav-btn" data-tab="explorer">Spectre Explorer</button>
+          <button class="nav-btn" data-tab="nearby">Spectre Drop (Nearby)</button>
+          <button class="nav-btn" data-tab="phonelink">Phone Link (ADB)</button>
+          <button class="nav-btn" data-tab="network">Wi-Fi &amp; Bluetooth</button>
+          <button class="nav-btn" data-tab="chat">Spectre AI</button>
+          <button class="nav-btn" data-tab="studio">Spectre Studio</button>
+          <button class="nav-btn" data-tab="trading">Wall Street Edge</button>
+          <button class="nav-btn" data-tab="comm">Social &amp; Mail</button>
+          <button class="nav-btn" data-tab="gallery">Gallery</button>
+          <button class="nav-btn" data-tab="models">Local Models</button>
+          <button class="nav-btn" data-tab="keys">BYOK API Keys</button>
+          <button class="nav-btn" data-tab="apps">Universal Apps</button>
+          <button class="nav-btn" data-tab="accounts">Accounts &amp; Lock</button>
         </nav>
 
         <div class="mode-card glass-inner">
@@ -59,21 +63,284 @@
             <button data-mode="cloud">Cloud</button>
             <button data-mode="hybrid" class="active">Hybrid</button>
           </div>
-          <p class="hint">Switch AI completely off anytime to stop local models &amp; block all AI requests.</p>
+          <p class="hint">Switch AI completely off anytime to pause local models &amp; block AI calls.</p>
         </div>
       </aside>
 
-      <!-- Main Content Panel -->
+      <!-- Main Panel -->
       <main class="main-panel glass">
-        <!-- TAB 1: AI CHAT -->
-        <section id="tab-chat" class="tab-view active">
+        <!-- TAB: SYSTEM & POWER -->
+        <section id="tab-system" class="tab-view active">
+          <div class="panel-header">
+            <div>
+              <h2>System, Sound, Trackpad &amp; Power</h2>
+              <p class="muted" id="sys-summary">Specter OS 0.2 — Hardware &amp; ecosystem controls</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-secondary" onclick="launchTool('task_manager')">Task Manager</button>
+              <button class="btn-secondary" onclick="launchTool('gnome_settings')">All Hardware Settings</button>
+            </div>
+          </div>
+
+          <div class="card-grid">
+            <div class="glass-inner card">
+              <div class="card-top">
+                <h4>Audio &amp; Volume Boost (up to 150%)</h4>
+                <span class="tag" id="vol-label">90%</span>
+              </div>
+              <input type="range" id="vol-slider" min="0" max="150" value="90" style="width:100%;" />
+              <div style="display:flex;gap:8px;">
+                <button class="btn-secondary" id="vol-mute-btn">Mute / Unmute</button>
+                <button class="btn-secondary" onclick="launchTool('audio_mixer')">Sound Mixer</button>
+              </div>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Trackpad &amp; Gestures</h4>
+              <p class="muted small">Tap-to-click and two-finger macOS-style gestures are enabled by default.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn-secondary" id="tap-on-btn">Enable Tap-to-Click</button>
+                <button class="btn-secondary" id="natural-on-btn">Natural Scroll</button>
+              </div>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Power &amp; Session</h4>
+              <p class="muted small">Lock your profile, sleep, hibernate, or power off Specter OS.</p>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn-secondary" onclick="doPower('lock')">Lock</button>
+                <button class="btn-secondary" onclick="doPower('sleep')">Sleep</button>
+                <button class="btn-secondary" onclick="doPower('hibernate')">Hibernate</button>
+                <button class="btn-secondary" onclick="doPower('restart')">Restart</button>
+                <button class="btn-primary" onclick="doPower('shutdown')">Shut Down</button>
+              </div>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Personalization &amp; Desktop</h4>
+              <p class="muted small">Switch Black &amp; Gold wallpapers or hide/show desktop icons.</p>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn-secondary" onclick="setWall('/usr/share/backgrounds/spectre/spectre-mountain-gold.jpg')">Mountain Gold</button>
+                <button class="btn-secondary" onclick="setWall('/usr/share/backgrounds/spectre/spectre-gold-waves.jpg')">Obsidian Emblem</button>
+                <button class="btn-secondary" onclick="toggleIcons(true)">Show Icons</button>
+                <button class="btn-secondary" onclick="toggleIcons(false)">Hide Icons</button>
+              </div>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Install Spectre OS</h4>
+              <p class="muted small">Install side-by-side with Windows (dual-boot) or replace your current OS.</p>
+              <button class="btn-primary" onclick="launchTool('installer')">Open Spectre Installer</button>
+            </div>
+          </div>
+          <div id="sys-feedback" class="muted small"></div>
+        </section>
+
+        <!-- TAB: AURA (JARVIS-CLASS VOICE & PROACTIVE OS COMPANION) -->
+        <section id="tab-aura" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>AURA — Autonomous OS Companion</h2>
+              <p class="muted">Voice-enabled, proactive Jarvis-class runtime assistant with desktop control, permission gates, reminders, and offline/cloud AI routing.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="aura-voice-btn" class="btn-primary">Start Voice Talk</button>
+              <button id="aura-briefing-btn" class="btn-secondary">System Briefing</button>
+            </div>
+          </div>
+
+          <div class="card-grid">
+            <div class="glass-inner card">
+              <h4>Operating Mode</h4>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;" id="aura-mode-btns">
+                <button class="btn-secondary" data-amode="reactive">Reactive</button>
+                <button class="btn-secondary" data-amode="live">Live Voice</button>
+                <button class="btn-primary" data-amode="proactive">Proactive</button>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;color:var(--text-muted);margin-top:6px;">
+                <input type="checkbox" id="aura-perm-toggle" checked /> Require approval before sensitive OS actions
+              </label>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Schedule Proactive Reminder</h4>
+              <div style="display:flex;gap:6px;">
+                <input id="aura-rem-text" class="glass-input" placeholder="e.g. Check XAUUSD setup" />
+                <input id="aura-rem-min" class="glass-input" type="number" value="5" style="max-width:75px;" />
+                <button id="aura-rem-add" class="btn-secondary">Set</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="pull-bar">
+            <input id="aura-cmd-input" class="glass-input" placeholder="Tell AURA what to do (e.g. 'Open Spectre Studio', 'Set volume to 110%', 'Give me a briefing')..." />
+            <button id="aura-cmd-send" class="btn-primary">Execute</button>
+          </div>
+          <div id="aura-reply-box" class="glass-inner card hidden"></div>
+
+          <h3 class="section-title">Pending Permission Requests</h3>
+          <div id="aura-perms" class="provider-list"></div>
+
+          <h3 class="section-title">Proactive Runtime Feed</h3>
+          <div id="aura-feed" class="provider-list" style="max-height:220px;overflow:auto;"></div>
+        </section>
+
+        <!-- TAB: SPECTRE STORE -->
+        <section id="tab-store" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Spectre Store</h2>
+              <p class="muted">Discover, install, and update verified Native Spectre, Android, and Windows applications.</p>
+            </div>
+            <button id="store-update-btn" class="btn-secondary">Check Updates</button>
+          </div>
+          <div class="pull-bar">
+            <select id="store-cat" class="glass-input" style="max-width:190px;">
+              <option value="All">All Apps</option>
+              <option value="AI Tools">AI Tools</option>
+              <option value="Android Apps">Android Apps</option>
+              <option value="Windows Apps">Windows Apps</option>
+              <option value="Developer">Developer</option>
+              <option value="Productivity">Productivity</option>
+              <option value="Creative">Creative</option>
+              <option value="Games">Games</option>
+              <option value="Media">Media</option>
+              <option value="Library">Installed Library</option>
+            </select>
+            <input id="store-search" class="glass-input" placeholder="Search Spectre Store..." />
+            <button id="store-go-btn" class="btn-primary">Search</button>
+          </div>
+          <div id="store-status" class="muted small"></div>
+          <div id="store-grid" class="card-grid"></div>
+
+          <h3 class="section-title">Online Download Manager (Direct Files, APKs, EXEs &amp; Media)</h3>
+          <div class="glass-inner card">
+            <div class="pull-bar">
+              <input id="dl-url" class="glass-input" placeholder="Paste any download URL (APK, EXE, ZIP, PDF, ISO, or video URL)..." />
+              <select id="dl-mode" class="glass-input" style="max-width:150px;">
+                <option value="file">Direct File (Fast)</option>
+                <option value="media">Video / Audio</option>
+              </select>
+              <button id="dl-start-btn" class="btn-primary">Download</button>
+              <button id="dl-refresh-btn" class="btn-secondary">Refresh</button>
+            </div>
+            <div id="dl-list" class="provider-list"></div>
+          </div>
+        </section>
+
+        <!-- TAB: SPECTRE EXPLORER -->
+        <section id="tab-explorer" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Spectre Explorer</h2>
+              <p class="muted">Liquid Glass File Manager with Storage Overview and Spectre AI natural-language file search.</p>
+            </div>
+            <div id="exp-storage-pill" class="pill pill-on">Storage: --</div>
+          </div>
+          <div class="pull-bar">
+            <input id="exp-ai-query" class="glass-input" placeholder="AI Search: e.g. 'Find the PDF I downloaded' or 'show images'" />
+            <button id="exp-ai-btn" class="btn-primary">AI Search</button>
+            <input id="exp-new-folder" class="glass-input" style="max-width:170px;" placeholder="New folder name..." />
+            <button id="exp-mkdir-btn" class="btn-secondary">New Folder</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;" id="exp-quick-bar"></div>
+          <div id="exp-path" class="muted small"></div>
+          <div id="exp-list" class="provider-list" style="max-height:360px;overflow:auto;"></div>
+        </section>
+
+        <!-- TAB: SPECTRE DROP (OFFLINE NEARBY P2P) -->
+        <section id="tab-nearby" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Spectre Drop — Offline Nearby Transfer &amp; Mesh Chat</h2>
+              <p class="muted">Automatically discovers nearby Spectre OS PCs on the same Wi-Fi or Hotspot — works with zero internet or mobile data.</p>
+            </div>
+            <button id="nearby-refresh-btn" class="btn-secondary">Refresh Peers</button>
+          </div>
+          <div id="nearby-self" class="muted small"></div>
+          <div id="nearby-peers" class="card-grid"></div>
+          <div class="glass-inner card">
+            <h4>Direct Offline Send (Message or File)</h4>
+            <div class="pull-bar">
+              <input id="nb-ip" class="glass-input" style="max-width:170px;" placeholder="Peer IP (e.g. 192.168.1.25)" />
+              <input id="nb-text" class="glass-input" placeholder="Offline message to peer..." />
+              <button id="nb-send-msg" class="btn-primary">Send Message</button>
+            </div>
+            <div class="pull-bar">
+              <input id="nb-file-path" class="glass-input" placeholder="Full local file path to send (saved to peer's Downloads/SpectreDrop)" />
+              <button id="nb-send-file" class="btn-secondary">Send File</button>
+            </div>
+            <div id="nb-status" class="muted small"></div>
+            <div id="nb-msgs" style="max-height:160px;overflow:auto;display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+        </section>
+
+        <!-- TAB: PHONE LINK (USB / WIRELESS ADB + 1-CLICK APK + SCRCPY MIRROR) -->
+        <section id="tab-phonelink" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Spectre Phone Link — USB &amp; Wireless Android Debugging</h2>
+              <p class="muted">Connect any Android phone via USB Debugging or Wireless Debugging, install the bundled Spectre Mobile APK in one click, or mirror your phone screen at 60 FPS.</p>
+            </div>
+            <button id="pl-refresh-btn" class="btn-primary">Scan Connected Phones</button>
+          </div>
+
+          <div id="pl-devices" class="card-grid"></div>
+
+          <div class="card-grid">
+            <div class="glass-inner card">
+              <h4>Wireless Debugging Pairing (Android 11+)</h4>
+              <p class="muted small">On your phone: Developer Options -> Wireless Debugging -> Pair device with pairing code.</p>
+              <input id="pl-pair-addr" class="glass-input" placeholder="Pairing IP:Port (e.g. 192.168.1.40:37123)" />
+              <input id="pl-pair-code" class="glass-input" placeholder="6-digit Pairing Code" />
+              <button id="pl-pair-btn" class="btn-primary">Pair Wirelessly</button>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Wireless Debugging Connect</h4>
+              <p class="muted small">Enter the main IP:Port shown on the Wireless Debugging screen to link without a USB cable.</p>
+              <input id="pl-conn-addr" class="glass-input" placeholder="Connect IP:Port (e.g. 192.168.1.40:41255)" />
+              <button id="pl-conn-btn" class="btn-primary">Connect Wirelessly</button>
+              <button id="pl-install-btn" class="btn-secondary">Push &amp; Install Spectre Mobile APK</button>
+            </div>
+          </div>
+          <div id="pl-status" class="muted small"></div>
+        </section>
+
+        <!-- TAB: WI-FI & BLUETOOTH -->
+        <section id="tab-network" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Network, Wi-Fi &amp; Bluetooth</h2>
+              <p class="muted">Connect to Wi-Fi networks and manage Bluetooth devices.</p>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-primary" id="wifi-scan-btn">Scan Wi-Fi</button>
+              <button class="btn-secondary" id="bt-toggle-btn">Toggle Bluetooth</button>
+            </div>
+          </div>
+
+          <div id="wifi-status" class="muted small"></div>
+          <div id="wifi-list" class="provider-list"></div>
+
+          <h3 class="section-title">Bluetooth</h3>
+          <div id="bt-box" class="glass-inner card">
+            <p class="muted small">Checking Bluetooth adapter...</p>
+          </div>
+        </section>
+
+        <!-- TAB: SPECTER AI CHAT -->
+        <section id="tab-chat" class="tab-view">
           <div class="panel-header">
             <div>
               <h2>Specter AI Workspace</h2>
               <p class="muted">Run uncensored local models via Ollama or connect your own cloud API keys.</p>
             </div>
-            <div class="chat-controls">
-              <select id="chat-target" class="glass-input">
+            <div style="display:flex;gap:10px;align-items:center;">
+              <label style="display:flex;align-items:center;gap:6px;font-size:0.84rem;color:var(--text-muted);cursor:pointer;">
+                <input type="checkbox" id="chat-web-search" checked /> Live Web Search
+              </label>
+              <select id="chat-target" class="glass-input" style="max-width:210px;">
                 <option value="">Target: Auto (Mode)</option>
                 <option value="local">Force Local (Ollama)</option>
                 <option value="cloud">Force Cloud (BYOK)</option>
@@ -88,28 +355,160 @@
           <div id="chat-log" class="chat-log glass-inner">
             <div class="msg assistant">
               <div class="msg-meta">Specter AI</div>
-              <div class="msg-body">Welcome to Specter OS. Ask me anything, pull an uncensored local model in <strong>Local Models</strong>, or add your own key in <strong>BYOK API Keys</strong>.</div>
+              <div class="msg-body">Welcome to Specter OS v0.2. Ask me anything, or open <strong>Specter Studio</strong> to build apps directly inside your OS.</div>
             </div>
           </div>
 
           <form id="chat-form" class="chat-form">
-            <input
-              id="chat-input"
-              type="text"
-              class="glass-input"
-              placeholder="Ask Specter AI about code, Linux commands, or anything..."
-              autocomplete="off"
-            />
+            <input id="chat-input" type="text" class="glass-input" placeholder="Ask Specter AI about code, OS commands, or anything..." autocomplete="off" />
             <button type="submit" id="chat-send" class="btn-primary">Send</button>
           </form>
         </section>
 
-        <!-- TAB 2: LOCAL MODELS -->
+        <!-- TAB: SPECTER STUDIO (FULL AGENTIC CODING HARNESS) -->
+        <section id="tab-studio" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Specter Studio — Agentic Coding &amp; OS Harness</h2>
+              <p class="muted">Fused with the open-source OpenCode engine + Specter AI Gateway (Local Uncensored Ollama &amp; BYOK), full tool calling, LSP, and native dock app installer.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-primary" onclick="launchTool('specter_studio_ide')">Launch Full Studio IDE</button>
+              <button class="btn-secondary" onclick="launchTool('specter_studio_cli')">Open Studio TUI</button>
+              <input id="studio-new-name" class="glass-input" style="max-width:160px;" placeholder="New project..." />
+              <button id="studio-create-btn" class="btn-secondary">New Project</button>
+            </div>
+          </div>
+
+          <div class="pull-bar">
+            <select id="studio-project-select" class="glass-input" style="max-width:210px;"></select>
+            <input id="studio-prompt" class="glass-input" type="text" placeholder="Tell Specter Studio Agent what to build, debug, or automate..." />
+            <button id="studio-build-btn" class="btn-primary">Run Agent</button>
+          </div>
+          <div id="studio-status" class="muted small"></div>
+
+          <div class="card-grid" style="grid-template-columns: 240px 1fr;">
+            <div class="glass-inner card" style="max-height:300px;overflow:auto;">
+              <h4>Project File Tree</h4>
+              <div id="studio-tree" class="muted small">Select a project to inspect files.</div>
+            </div>
+            <div class="glass-inner card" style="max-height:300px;overflow:auto;">
+              <div class="card-top"><h4 id="studio-editor-title">Agent Trace / File Viewer</h4><button id="studio-save-file" class="btn-secondary hidden">Save File</button></div>
+              <textarea id="studio-editor" class="glass-input" rows="10" style="font-family:monospace;font-size:0.82rem;resize:vertical;" placeholder="Agent tool calls and selected file contents appear here..."></textarea>
+            </div>
+          </div>
+
+          <h3 class="section-title">Your Projects &amp; Built Apps</h3>
+          <div id="studio-apps-grid" class="card-grid"></div>
+        </section>
+
+        <!-- TAB: WALL STREET EDGE (FOREX / DERIV / EXNESS / MT5) -->
+        <section id="tab-trading" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Wall Street Edge — Black Mamba Trading &amp; MT5 Suite</h2>
+              <p class="muted">Fused with your Black Mamba Gold &amp; General Market Brain (Liquidity Sweeps, EMA 8/21, ATR 14, RSI 14, Micro/Small/Standard Risk Protection) + MetaTrader 5 Bridge.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="bm-scan-btn" class="btn-primary">Run Black Mamba Scan</button>
+              <button id="bm-ai-btn" class="btn-secondary">AI Trade Co-Pilot</button>
+              <button id="mt5-launch-btn" class="btn-secondary">Launch / Install MT5</button>
+            </div>
+          </div>
+          <div id="bm-result" class="glass-inner card hidden"></div>
+
+          <div class="card-grid">
+            <div class="glass-inner card">
+              <h4>Broker &amp; MT5 Account</h4>
+              <select id="tr-broker" class="glass-input">
+                <option value="Deriv">Deriv</option>
+                <option value="Exness">Exness</option>
+                <option value="XM">XM</option>
+                <option value="IC Markets">IC Markets</option>
+                <option value="FBS">FBS</option>
+                <option value="Custom">Custom</option>
+              </select>
+              <input id="tr-server" class="glass-input" value="Deriv-Demo" placeholder="MT5 Server (e.g. Deriv-Demo, Exness-MT5Real)" />
+              <input id="tr-login" class="glass-input" placeholder="MT5 Account Login ID" />
+              <select id="tr-mode" class="glass-input"><option value="Demo">Demo Account</option><option value="Live">Live Account</option></select>
+              <button id="tr-save-acct" class="btn-primary">Save Trading Account</button>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Position Size &amp; Signal Risk Calculator</h4>
+              <select id="tr-inst" class="glass-input">
+                <option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option>
+                <option>XAUUSD (Gold)</option><option>BTCUSD</option>
+                <option>Volatility 75 Index (Deriv)</option><option>Boom 1000 Index (Deriv)</option><option>Crash 1000 Index (Deriv)</option>
+              </select>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <input id="tr-bal" class="glass-input" type="number" value="1000" placeholder="Balance ($)" />
+                <input id="tr-risk" class="glass-input" type="number" step="0.1" value="1.0" placeholder="Risk (%)" />
+                <input id="tr-entry" class="glass-input" type="number" step="0.0001" value="1.1000" placeholder="Entry" />
+                <input id="tr-sl" class="glass-input" type="number" step="0.0001" value="1.0950" placeholder="Stop Loss" />
+                <input id="tr-tp" class="glass-input" type="number" step="0.0001" value="1.1150" placeholder="Take Profit" />
+                <button id="tr-calc-btn" class="btn-primary">Calculate</button>
+              </div>
+              <div id="tr-calc-out" class="muted small"></div>
+            </div>
+          </div>
+          <div id="tr-status" class="muted small"></div>
+          <div id="tr-accounts-list" class="card-grid"></div>
+        </section>
+
+        <!-- TAB: SPECTER SOCIAL & SPECTER MAIL -->
+        <section id="tab-comm" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Specter Social &amp; Specter Mail</h2>
+              <p class="muted">Connect with other Specter OS users by username or email, send instant messages, and manage Specter Mail.</p>
+            </div>
+          </div>
+
+          <div class="card-grid">
+            <div class="glass-inner card">
+              <h4>Specter Social Messenger</h4>
+              <div style="display:flex;gap:6px;">
+                <input id="soc-handle" class="glass-input" placeholder="@username or email" />
+                <button id="soc-add-btn" class="btn-secondary">Add</button>
+              </div>
+              <div id="soc-messages" style="max-height:200px;overflow:auto;display:flex;flex-direction:column;gap:6px;"></div>
+              <div style="display:flex;gap:6px;">
+                <input id="soc-to" class="glass-input" style="max-width:140px;" placeholder="To @user" />
+                <input id="soc-text" class="glass-input" placeholder="Write a message..." />
+                <button id="soc-send-btn" class="btn-primary">Send</button>
+              </div>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Specter Mail</h4>
+              <input id="mail-to" class="glass-input" placeholder="To email (e.g. friend@specter-os.local)" />
+              <input id="mail-sub" class="glass-input" placeholder="Subject" />
+              <textarea id="mail-body" class="glass-input" rows="3" placeholder="Write email..."></textarea>
+              <button id="mail-send-btn" class="btn-primary">Send Email</button>
+              <div id="mail-list" style="max-height:160px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:6px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: SPECTER GALLERY -->
+        <section id="tab-gallery" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Specter Gallery</h2>
+              <p class="muted">Browse photos &amp; images from your Pictures, Downloads, and Desktop folders.</p>
+            </div>
+            <button id="gal-refresh-btn" class="btn-secondary">Refresh Gallery</button>
+          </div>
+          <div id="gal-grid" class="card-grid"></div>
+        </section>
+
+        <!-- TAB: LOCAL MODELS -->
         <section id="tab-models" class="tab-view">
           <div class="panel-header">
             <div>
               <h2>Local Models (Ollama / GGUF)</h2>
-              <p class="muted">100% private, offline, and uncensored-ready models running directly on your hardware.</p>
+              <p class="muted">Private, offline, uncensored-ready models running directly on your hardware.</p>
             </div>
             <span id="ollama-badge" class="pill pill-off">Ollama: Checking...</span>
           </div>
@@ -127,23 +526,23 @@
           <div id="recommended-models" class="card-grid"></div>
         </section>
 
-        <!-- TAB 3: BYOK API KEYS -->
+        <!-- TAB: BYOK API KEYS -->
         <section id="tab-keys" class="tab-view">
           <div class="panel-header">
             <div>
               <h2>Bring Your Own API Key (BYOK)</h2>
-              <p class="muted">Keys are stored locally in your user config with 0600 permissions—never sent anywhere except the provider you choose.</p>
+              <p class="muted">Keys are stored locally in your user config with 0600 permissions.</p>
             </div>
           </div>
           <div id="providers-list" class="provider-list"></div>
         </section>
 
-        <!-- TAB 4: UNIVERSAL APPS (SPECTER BRIDGE) -->
+        <!-- TAB: UNIVERSAL APPS -->
         <section id="tab-apps" class="tab-view">
           <div class="panel-header">
             <div>
               <h2>Specter Bridge — Universal App Compatibility</h2>
-              <p class="muted">Run Linux, Android (.apk), Windows (.exe/.msi), and Web/PWA apps side-by-side.</p>
+              <p class="muted">Passwordless Android (.apk), full 32-bit + 64-bit Windows (.exe/.msi), Linux Flatpak, and Web/PWA apps.</p>
             </div>
           </div>
 
@@ -152,12 +551,42 @@
           <div class="glass-inner guide-box">
             <h3>Quick Commands in Specter OS</h3>
             <ul>
-              <li><strong>Install WhatsApp or any Android APK:</strong> Double-click the <code>.apk</code> file or run <code>specter-app install whatsapp.apk</code></li>
-              <li><strong>Run Windows Apps (.exe / .msi):</strong> Double-click the installer or run <code>specter-app run setup.exe</code></li>
+              <li><strong>Install WhatsApp or any Android APK:</strong> Double-click the <code>.apk</code> file or run <code>specter-app install whatsapp.apk</code> (no root password needed!)</li>
+              <li><strong>Run Windows Apps (.exe / .msi):</strong> Double-click the installer or run <code>specter-app run setup.exe</code> (Wine32 + Wine64 pre-installed)</li>
               <li><strong>Create Native Dock Web App:</strong> <code>specter-app pwa "WhatsApp" "https://web.whatsapp.com"</code></li>
-              <li><strong>Toggle AI from Terminal:</strong> <code>specter-ai off</code> or <code>specter-ai on</code></li>
             </ul>
           </div>
+        </section>
+
+        <!-- TAB: ACCOUNTS & LOCK SCREEN -->
+        <section id="tab-accounts" class="tab-view">
+          <div class="panel-header">
+            <div>
+              <h2>Specter Profile, Lock Screen &amp; Specter ID</h2>
+              <p class="muted">Set your profile name, lock screen PIN/password, or sign in with your optional Specter ID.</p>
+            </div>
+            <a href="/setup.html" class="btn-secondary" style="text-decoration:none;">Open Setup Wizard</a>
+          </div>
+
+          <div class="card-grid">
+            <div class="glass-inner card">
+              <h4>Local Profile &amp; Lock Screen PIN</h4>
+              <input id="acc-name" class="glass-input" placeholder="Display Name" />
+              <input id="acc-pin" class="glass-input" type="password" placeholder="Set Lock Screen PIN / Password" />
+              <button id="acc-save-btn" class="btn-primary">Save Profile &amp; PIN</button>
+            </div>
+
+            <div class="glass-inner card">
+              <h4>Specter ID (Optional Cloud Profile)</h4>
+              <input id="acc-email" class="glass-input" type="email" placeholder="Email address" />
+              <input id="acc-pass" class="glass-input" type="password" placeholder="Password" />
+              <div style="display:flex;gap:8px;">
+                <button id="acc-signin-btn" class="btn-primary">Sign In</button>
+                <button id="acc-signup-btn" class="btn-secondary">Create Specter ID</button>
+              </div>
+            </div>
+          </div>
+          <div id="acc-status" class="muted small"></div>
         </section>
       </main>
     </div>

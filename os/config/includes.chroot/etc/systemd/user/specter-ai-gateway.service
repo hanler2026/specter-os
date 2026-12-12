@@ -1,6 +1,6 @@
 [Unit]
-Description=Specter AI Local Gateway & Control Center Server
-After=network.target
+Description=Specter AI Local Gateway & Control Center (User Session)
+After=graphical-session.target network-online.target
 
 [Service]
 Type=simple
@@ -10,4 +10,4 @@ RestartSec=3
 Environment=SPECTER_AI_PORT=11435
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target

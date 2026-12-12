@@ -1,0 +1,105 @@
+#!/bin/bash
+set -e
+
+echo "[Specter OS] Installing Pro Developer, Legal iOS/Android, Media, Torrent, USB & Reverse-Engineering Tools..."
+
+# 1. Legal iOS/Android device management, USB Flasher, Torrent, Creative,
+#    Authorized Kali/Security-Audit Tools, and Binary/Reverse-Engineering Tools
+for pkg in \
+  libimobiledevice6 \
+  libimobiledevice-utils \
+  idevicerestore \
+  ifuse \
+  usbmuxd \
+  adb \
+  fastboot \
+  gnome-disk-utility \
+  qbittorrent \
+  gimp \
+  nmap \
+  tcpdump \
+  tshark \
+  whois \
+  dnsutils \
+  netcat-openbsd \
+  nikto \
+  gobuster \
+  hydra \
+  john \
+  radare2 \
+  ghex \
+  binutils \
+  python3-scapy \
+  python3-numpy \
+  python3-pandas \
+  espeak-ng \
+  xdotool \
+  wtype \
+  wmctrl \
+  libnotify-bin \
+  aria2 \
+  yt-dlp \
+  scrcpy \
+  wl-clipboard \
+  xclip \
+  openjdk-17-jdk \
+  unzip \
+  zip \
+  thunderbird; do
+  apt-get install -y "$pkg" || echo "[Specter OS] Optional pro tool skipped: $pkg"
+done
+
+# 2. Install & fuse anomalyco/opencode (MIT) as the Specter Studio Engine (CLI + Desktop IDE)
+echo "[Specter OS] Installing Specter Studio engine (OpenCode Linux x64 CLI + Desktop IDE)..."
+mkdir -p /tmp/specter-opencode
+if command -v curl >/dev/null 2>&1; then
+  # Install OpenCode CLI/TUI/Server binary
+  curl -fsSL "https://github.com/anomalyco/opencode/releases/latest/download/opencode-linux-x64.tar.gz" -o /tmp/specter-opencode/opencode.tar.gz || true
+  if [ -f /tmp/specter-opencode/opencode.tar.gz ]; then
+    tar -xzf /tmp/specter-opencode/opencode.tar.gz -C /tmp/specter-opencode || true
+    OPENCODE_BIN="$(find /tmp/specter-opencode -maxdepth 3 -type f -name 'opencode' | head -n 1)"
+    if [ -n "${OPENCODE_BIN}" ]; then
+      cp "${OPENCODE_BIN}" /usr/local/bin/opencode
+      chmod +x /usr/local/bin/opencode
+    fi
+  fi
+
+  # Install OpenCode Desktop GUI (.deb) and rebrand under Specter Studio
+  curl -fsSL "https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-linux-amd64.deb" -o /tmp/specter-opencode/opencode-desktop.deb || true
+  if [ -f /tmp/specter-opencode/opencode-desktop.deb ]; then
+    apt-get install -y /tmp/specter-opencode/opencode-desktop.deb || apt-get install -f -y || true
+  fi
+fi
+rm -rf /tmp/specter-opencode
+
+# Wire Specter Studio launcher & pre-configured Specter AI provider + AGENTS.md for every user
+chmod +x /opt/specter/specter-studio/bin/specter-studio /opt/specter/specter-studio/scripts/build-rebranded-from-source.sh || true
+ln -sf /opt/specter/specter-studio/bin/specter-studio /usr/local/bin/specter-studio
+
+mkdir -p /etc/skel/.config/opencode /etc/skel/SpecterApps
+cp /opt/specter/specter-studio/config/opencode.json /etc/skel/.config/opencode/opencode.json || true
+cp /opt/specter/specter-studio/config/AGENTS.md /etc/skel/SpecterApps/AGENTS.md || true
+
+# Hide stock OpenCode desktop entries so users see only our unified "Specter Studio"
+for dfile in /usr/share/applications/*opencode*.desktop /usr/share/applications/ai.opencode*.desktop; do
+  if [ -f "$dfile" ]; then
+    grep -q "^NoDisplay=true" "$dfile" || echo "NoDisplay=true" >> "$dfile"
+  fi
+done
+
+# 3. Install ILSpy command-line .NET decompiler (ilspycmd) if dotnet is available post-boot
+cat <<'EOF' > /usr/local/bin/specter-ilspy
+#!/bin/bash
+if command -v ilspycmd >/dev/null 2>&1; then
+  exec ilspycmd "$@"
+else
+  echo "ILSpy (.NET Decompiler): installing dotnet-sdk & ilspycmd..."
+  sudo apt-get update && sudo apt-get install -y dotnet-sdk-8.0 || true
+  dotnet tool install -g ilspycmd || true
+  export PATH="$HOME/.dotnet/tools:$PATH"
+  exec ilspycmd "$@"
+fi
+EOF
+chmod +x /usr/local/bin/specter-ilspy
+
+echo "[Specter OS] Pro tools integration complete."

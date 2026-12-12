@@ -3,12 +3,16 @@ set -e
 
 echo "[Specter OS] Configuring Specter AI, Specter Bridge, Liquid Glass GNOME, and Dual-Boot..."
 
-# Install Liquid Glass GNOME extensions, icon themes, fonts, and optional helpers resiliently
+# Install Liquid Glass GNOME extensions, Desktop Icons (DING), Plymouth boot splash, and helpers resiliently
 for pkg in \
   gnome-shell-extension-dashtodock \
   gnome-shell-extension-arc-menu \
   gnome-shell-extension-appindicator \
   gnome-shell-extension-blur-my-shell \
+  gnome-shell-extension-desktop-icons-ng \
+  gnome-shell-extensions \
+  plymouth \
+  plymouth-themes \
   papirus-icon-theme \
   fonts-inter \
   fonts-jetbrains-mono \
@@ -18,17 +22,46 @@ for pkg in \
   apt-get install -y "$pkg" || echo "[Specter OS] Optional package skipped: $pkg"
 done
 
-# Make CLI tools executable and available in PATH
-chmod +x /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py /opt/specter/specter-bridge/specter_app.py
+# Configure Spectre OS Black & Gold Plymouth Boot Splash
+cp /usr/share/backgrounds/spectre/spectre-boot-splash.jpg /usr/share/plymouth/themes/spectre/spectre-boot-splash.jpg || true
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+  plymouth-set-default-theme spectre || true
+fi
+
+# Install PowerShell 7 (pwsh) for Windows-style scripting alongside Bash/Zsh
+if ! command -v pwsh >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+  mkdir -p /opt/microsoft/powershell/7
+  curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/powershell-7.4.6-linux-x64.tar.gz" -o /tmp/pwsh.tar.gz || true
+  if [ -f /tmp/pwsh.tar.gz ]; then
+    tar -xzf /tmp/pwsh.tar.gz -C /opt/microsoft/powershell/7 || true
+    chmod +x /opt/microsoft/powershell/7/pwsh || true
+    ln -sf /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh || true
+    rm -f /tmp/pwsh.tar.gz
+  fi
+fi
+
+# Make CLI tools, recovery console & session init executable and available in PATH
+chmod +x /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-session-init /usr/local/bin/spectre-recovery /usr/local/bin/spectre-dev
 ln -sf /opt/specter/specter-ai/cli.py /usr/local/bin/specter-ai
 ln -sf /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-app
+
+# Secure sudoers permissions so passwordless Waydroid/Wi-Fi/Power works cleanly
+chmod 0440 /etc/sudoers.d/99-specter-nopasswd || true
+visudo -cf /etc/sudoers.d/99-specter-nopasswd || rm -f /etc/sudoers.d/99-specter-nopasswd
+
+# Replace default Debian avatar with official Spectre OS Gold Emblem
+mkdir -p /etc/skel
+cp /usr/share/pixmaps/spectre/spectre-emblem.png /etc/skel/.face || true
 
 # Install Specter Bridge desktop MIME handler (.apk, .exe, .msi)
 cp /opt/specter/specter-bridge/specter-bridge.desktop /usr/share/applications/specter-bridge.desktop
 update-desktop-database /usr/share/applications || true
 
-# Enable Specter AI Gateway service (respects Master ON/OFF switch)
-systemctl enable specter-ai-gateway.service || true
+# Enable Specter AI Gateway as a USER graphical-session systemd service
+# (gives real access to PipeWire audio, Wayland, gsettings trackpad, ~/Pictures, ~/SpecterApps, and Wine/MT5!)
+rm -f /etc/systemd/system/specter-ai-gateway.service
+mkdir -p /etc/systemd/user/default.target.wants
+ln -sf /etc/systemd/user/specter-ai-gateway.service /etc/systemd/user/default.target.wants/specter-ai-gateway.service
 
 # Add Flathub for Linux apps (including Bottles, VS Code, etc.)
 if command -v flatpak >/dev/null 2>&1; then
@@ -42,20 +75,31 @@ GRUB_DISABLE_OS_PROBER=false
 GRUB_DISTRIBUTOR="Specter OS"
 EOF
 
-# Set Calamares branding to Specter OS if settings.conf exists
+# Set Calamares branding to Spectre OS & ensure dock launcher uses official Spectre emblem
 if [ -f /etc/calamares/settings.conf ]; then
   sed -i 's/^branding:.*/branding: specter/' /etc/calamares/settings.conf || true
 fi
+cat <<'EOF' > /usr/share/applications/calamares.desktop
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install Spectre OS
+Comment=Install Spectre OS standalone or dual-boot alongside Windows
+Exec=pkexec calamares
+Icon=/usr/share/pixmaps/spectre/spectre-emblem.png
+Terminal=false
+Categories=System;
+EOF
 
-# Brand /etc/os-release
+# Brand /etc/os-release cleanly as Specter OS 0.2
 cat <<'EOF' > /etc/os-release
-PRETTY_NAME="Specter OS 0.1 (Developer & Student Edition)"
+PRETTY_NAME="Specter OS 0.2 (Developer & Student Edition)"
 NAME="Specter OS"
-VERSION_ID="0.1"
-VERSION="0.1 (Developer Edition)"
+VERSION_ID="0.2"
+VERSION="0.2 (Developer Edition)"
 ID=specter
 ID_LIKE=debian
-HOME_URL="https://github.com/specter-os/specter-os"
+HOME_URL="https://github.com/hanler2026/specter-os"
 EOF
 
 # Compile GNOME Liquid Glass dconf database

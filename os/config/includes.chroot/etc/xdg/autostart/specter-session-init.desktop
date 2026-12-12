@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Specter OS First-Boot & Audio Setup
+Exec=/usr/local/bin/specter-session-init
+Hidden=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

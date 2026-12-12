@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Welcome to Spectre OS</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .wizard-wrap { max-width: 780px; margin: 28px auto; padding: 30px; display: flex; flex-direction: column; gap: 20px; }
+    .step-badge { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 700; }
+    .wizard-step { display: none; flex-direction: column; gap: 14px; }
+    .wizard-step.active { display: flex; }
+    .wizard-actions { display: flex; justify-content: space-between; margin-top: 8px; gap: 10px; }
+    .hero-emblem { width: 76px; height: 76px; object-fit: contain; margin: 0 auto; filter: drop-shadow(0 0 18px rgba(245, 176, 39, 0.5)); }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg"></div>
+  <div class="shell">
+    <div class="glass wizard-wrap">
+      <div class="brand">
+        <img src="/assets/spectre-emblem.png" alt="Spectre OS" class="brand-emblem" />
+        <div>
+          <h1>SPECTRE <span>OS</span></h1>
+          <span class="subtitle">Limitless by Design — First-Time Setup</span>
+        </div>
+      </div>
+
+      <!-- STEP 1: WELCOME -->
+      <div id="step-1" class="wizard-step active" style="text-align:center;">
+        <img src="/assets/spectre-emblem.png" alt="Spectre OS" class="hero-emblem" />
+        <h2>Welcome to Spectre OS</h2>
+        <p class="muted">A fast, fluid Black &amp; Gold Liquid Glass operating system built for developers, traders, and creators. Run native Spectre, Windows, and Android apps with optional built-in AI.</p>
+        <div class="wizard-actions" style="justify-content:center;">
+          <button class="btn-primary" onclick="goStep(2)">Get Started</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: LANGUAGE, REGION & KEYBOARD -->
+      <div id="step-2" class="wizard-step">
+        <div class="step-badge">Step 2 of 6 — Language, Region &amp; Keyboard</div>
+        <select id="wiz-lang" class="glass-input">
+          <option value="en_US">English (United States)</option>
+          <option value="en_GB">English (United Kingdom)</option>
+          <option value="fr_FR">French</option>
+          <option value="pt_PT">Portuguese</option>
+        </select>
+        <input id="wiz-region" class="glass-input" value="Africa/Lusaka" placeholder="Timezone / Region" />
+        <select id="wiz-kb" class="glass-input">
+          <option value="us">Keyboard: English (US)</option>
+          <option value="gb">Keyboard: English (UK)</option>
+        </select>
+        <div class="wizard-actions">
+          <button class="btn-secondary" onclick="goStep(1)">Back</button>
+          <button class="btn-primary" onclick="goStep(3)">Next</button>
+        </div>
+      </div>
+
+      <!-- STEP 3: WI-FI (OPTIONAL) -->
+      <div id="step-3" class="wizard-step">
+        <div class="step-badge">Step 3 of 6 — Network &amp; Wi-Fi (Optional)</div>
+        <p class="muted">Connect now for automatic future reconnects, or skip and configure Wi-Fi anytime from Spectre Settings.</p>
+        <div style="display:flex;gap:10px;">
+          <button class="btn-primary" id="wiz-scan">Scan Wi-Fi</button>
+          <span id="wiz-wifi-status" class="muted small" style="align-self:center;"></span>
+        </div>
+        <div id="wiz-wifi-list" class="provider-list"></div>
+        <div class="wizard-actions">
+          <button class="btn-secondary" onclick="goStep(2)">Back</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn-secondary" onclick="goStep(4)">Skip for now</button>
+            <button class="btn-primary" onclick="goStep(4)">Next</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 4: ACCOUNT & LOCK PIN -->
+      <div id="step-4" class="wizard-step">
+        <div class="step-badge">Step 4 of 6 — Your Profile &amp; Lock Screen</div>
+        <p class="muted">Create your local profile and optional Lock Screen PIN/password, or link an optional Spectre ID.</p>
+        <input id="wiz-name" class="glass-input" placeholder="Full Name or Display Name" />
+        <input id="wiz-pin" class="glass-input" type="password" placeholder="Lock Screen PIN or Password (optional)" />
+        <input id="wiz-email" class="glass-input" type="email" placeholder="Spectre ID Email (optional)" />
+        <div class="wizard-actions">
+          <button class="btn-secondary" onclick="goStep(3)">Back</button>
+          <button class="btn-primary" onclick="saveProfileStep()">Next</button>
+        </div>
+      </div>
+
+      <!-- STEP 5: PERSONALIZATION -->
+      <div id="step-5" class="wizard-step">
+        <div class="step-badge">Step 5 of 6 — Personalize Your Experience</div>
+        <p class="muted">Choose your Spectre OS Liquid Glass wallpaper. You can add custom wallpapers anytime in Settings.</p>
+        <div class="card-grid">
+          <button class="glass-inner card" style="cursor:pointer;text-align:left;" onclick="pickWall('/usr/share/backgrounds/spectre/spectre-mountain-gold.jpg')">
+            <img src="/assets/spectre-mountain-gold.jpg" style="width:100%;height:110px;object-fit:cover;border-radius:10px;" />
+            <h4>Spectre Mountain Gold</h4>
+          </button>
+          <button class="glass-inner card" style="cursor:pointer;text-align:left;" onclick="pickWall('/usr/share/backgrounds/spectre/spectre-gold-waves.jpg')">
+            <img src="/assets/spectre-gold-waves.jpg" style="width:100%;height:110px;object-fit:cover;border-radius:10px;" />
+            <h4>Spectre Emblem Obsidian</h4>
+          </button>
+        </div>
+        <div id="wiz-wall-msg" class="muted small"></div>
+        <div class="wizard-actions">
+          <button class="btn-secondary" onclick="goStep(4)">Back</button>
+          <button class="btn-primary" onclick="goStep(6)">Next</button>
+        </div>
+      </div>
+
+      <!-- STEP 6: SPECTRE AI -->
+      <div id="step-6" class="wizard-step">
+        <div class="step-badge">Step 6 of 6 — Meet Spectre AI</div>
+        <p class="muted">Spectre AI is built into your OS with a master ON/OFF switch. Choose your starting preference:</p>
+        <div class="card-grid">
+          <button class="glass-inner card" style="text-align:left;cursor:pointer;" onclick="finishSetup('hybrid')">
+            <h4>Enable Spectre AI (Hybrid)</h4>
+            <p class="muted small">Run fast offline models (Ollama), your own cloud API keys, or both — with live Web Search.</p>
+          </button>
+          <button class="glass-inner card" style="text-align:left;cursor:pointer;" onclick="finishSetup('off')">
+            <h4>Keep AI Switched OFF</h4>
+            <p class="muted small">Zero background AI services. Enable anytime from Spectre OS Center.</p>
+          </button>
+        </div>
+        <div class="wizard-actions">
+          <button class="btn-secondary" onclick="goStep(5)">Back</button>
+          <button class="btn-primary" onclick="finishSetup('hybrid')">Start Using Spectre OS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function api(path, method = "GET", body = null) {
+      const opts = { method, headers: { "Content-Type": "application/json" } };
+      if (body !== null) opts.body = JSON.stringify(body);
+      const res = await fetch(path, opts);
+      return { ok: res.ok, data: await res.json().catch(() => ({})) };
+    }
+    function goStep(n) {
+      document.querySelectorAll(".wizard-step").forEach((s) => s.classList.remove("active"));
+      document.getElementById(`step-${n}`).classList.add("active");
+    }
+    async function scanWifi() {
+      const st = document.getElementById("wiz-wifi-status");
+      const list = document.getElementById("wiz-wifi-list");
+      st.textContent = "Scanning...";
+      const res = await api("/api/system/wifi");
+      if (!res.ok || !res.data.supported) { st.textContent = "Ready on Spectre OS hardware (you can skip)."; return; }
+      const nets = res.data.networks || [];
+      st.textContent = `${nets.length} network(s) found.`;
+      list.innerHTML = "";
+      nets.slice(0, 6).forEach((n) => {
+        const row = document.createElement("div");
+        row.className = "glass-inner provider-row";
+        row.innerHTML = `<div><strong>${n.ssid}</strong></div><div class="muted small">${n.signal}%</div><input class="glass-input pass" type="password" placeholder="Password" /><button class="btn-primary">Connect</button>`;
+        row.querySelector("button").onclick = async () => {
+          st.textContent = `Connecting to ${n.ssid}...`;
+          const c = await api("/api/system/wifi/connect", "POST", { ssid: n.ssid, password: row.querySelector(".pass").value });
+          st.textContent = c.ok ? `Connected to ${n.ssid}` : (c.data.message || "Failed");
+        };
+        list.appendChild(row);
+      });
+    }
+    async function saveProfileStep() {
+      await api("/api/account/profile", "POST", {
+        display_name: document.getElementById("wiz-name").value.trim() || "Spectre User",
+        lock_pin: document.getElementById("wiz-pin").value.trim(),
+        email: document.getElementById("wiz-email").value.trim(),
+        mark_setup_complete: false
+      });
+      goStep(5);
+    }
+    async function pickWall(path) {
+      await api("/api/system/wallpaper", "POST", { path });
+      document.getElementById("wiz-wall-msg").textContent = "Wallpaper applied.";
+    }
+    async function finishSetup(mode) {
+      await api("/api/config", "POST", { mode, enabled: mode !== "off" });
+      await api("/api/account/profile", "POST", { mark_setup_complete: true });
+      window.location.href = "/";
+    }
+    document.getElementById("wiz-scan").onclick = scanWifi;
+  </script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -e
+
+echo "[Specter OS] Enabling 32-bit multiarch and installing wine32 + MT5 TLS/winbind libraries..."
+dpkg --add-architecture i386
+apt-get update
+apt-get install -y \
+  wine32:i386 \
+  libwine:i386 \
+  fonts-wine \
+  winbind \
+  cabextract \
+  libgnutls30 \
+  libgnutls30:i386 || echo "[Specter OS] Warning: partial wine32/MT5 dependency warning."
+
+# Also install optional MediaTek / additional Wi-Fi & Bluetooth firmware if present in repo
+apt-get install -y firmware-mediatek bluez-firmware || true

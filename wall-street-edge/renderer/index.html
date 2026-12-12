@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wall Street Edge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-command">
+      <div class="brand-mark">
+        <img src="./assets/icon.png" alt="Wall Street Edge" class="brand-logo">
+        <div>
+          <span class="eyebrow">WALL STREET EDGE</span>
+          <h1>Autonomous Trading Command</h1>
+        </div>
+      </div>
+
+      <nav class="command-tabs" aria-label="Primary navigation">
+        <button class="nav-pill active" data-screen="home">Home</button>
+        <button class="nav-pill" data-screen="mt5">MT5 Gateway</button>
+        <button class="nav-pill" data-screen="symbols">Symbols</button>
+        <button class="nav-pill" data-screen="trades">Trade Center</button>
+        <button class="nav-pill" data-screen="settings">Settings</button>
+        <button class="nav-pill" data-screen="support">Support</button>
+      </nav>
+
+      <div class="connection-chip">
+        <span class="status-dot pulsing" id="core-status-dot"></span>
+        <span id="core-status-text">STANDBY</span>
+      </div>
+    </header>
+
+    <main class="screen-stage">
+      <section class="screen active" id="screen-home">
+        <div class="home-layout">
+          <section class="market-board">
+            <div class="board-topline">
+              <div>
+                <span class="live-badge">LIVE</span>
+                <h2 id="chart-asset-title">XAUUSD - GOLD SPECULATOR</h2>
+                <span class="panel-subtitle" id="chart-source-label">Waiting for MT5 live candles</span>
+              </div>
+              <div class="live-price-group">
+                <button class="btn-text" id="prev-chart-btn">Prev</button>
+                <span class="price-label">BID</span>
+                <span class="live-price glow-text-gold" id="live-bid-price">2348.50</span>
+                <span class="price-direction up" id="price-trend-arrow">▲</span>
+                <button class="btn-text" id="next-chart-btn">Next</button>
+              </div>
+            </div>
+            <div class="chart-container command-chart">
+              <canvas id="trading-canvas"></canvas>
+              <div class="chart-scan-overlay" id="chart-scanning-layer">
+                <div class="scan-grid"></div>
+                <div class="scan-line"></div>
+                <div class="scan-status" id="scan-status-text">SCANNING CHANNELS...</div>
+              </div>
+              <div class="strike-overlay" id="strike-overlay-indicator">
+                <div class="lightning-strike">⚡</div>
+                <div class="strike-title">TRADE GATE OPEN</div>
+                <div class="strike-meta" id="strike-details-text">Awaiting MT5 execution</div>
+              </div>
+            </div>
+          </section>
+
+          <aside class="mission-panel">
+            <div class="bot-card">
+              <span class="eyebrow">BLACK MAMBA CORE</span>
+              <h2 id="arm-tag">DISARMED</h2>
+              <p id="home-status-copy">Connect MT5, choose symbols, then activate automated trading.</p>
+              <button class="power-button" id="bot-power-button">
+                <span class="power-light"></span>
+                <span id="bot-power-label">Start Automated Trading</span>
+              </button>
+              <button class="btn btn-gold btn-outline" id="home-link-mt5-btn">Connect MT5 Gateway</button>
+            </div>
+
+            <div class="quick-metrics">
+              <div>
+                <span class="metric-label">MT5</span>
+                <strong id="mt5-home-status">DISCONNECTED</strong>
+              </div>
+              <div>
+                <span class="metric-label">Balance</span>
+                <strong id="account-balance-val">--</strong>
+              </div>
+              <div>
+                <span class="metric-label">Saved Symbols</span>
+                <strong id="saved-symbol-count">0</strong>
+              </div>
+              <div>
+                <span class="metric-label">Win Rate</span>
+                <strong id="win-rate-val">0.0%</strong>
+              </div>
+              <div>
+                <span class="metric-label">Net P/L</span>
+                <strong id="total-profit-val">+$0.00</strong>
+              </div>
+            </div>
+
+            <div class="console-mini" id="log-console">
+              <div class="log-line text-muted">[SYSTEM] Wall Street Edge ready.</div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-mt5">
+        <div class="split-workspace">
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold">
+              <h3>MT5 Gateway Login</h3>
+              <span class="mt5-status-badge disconnected" id="mt5-badge-status">DISCONNECTED</span>
+            </div>
+            <div class="panel-body">
+              <form id="mt5-form" class="settings-form">
+                <div class="form-group">
+                  <label for="mt5-broker-select">Broker</label>
+                  <select id="mt5-broker-select" class="form-control select-gold"></select>
+                </div>
+                <div class="form-group">
+                  <label for="mt5-server-input">Server</label>
+                  <select id="mt5-server-input" class="form-control select-gold"></select>
+                </div>
+                <div class="form-group">
+                  <label for="mt5-login-input">MT5 Login Account ID</label>
+                  <input type="text" id="mt5-login-input" class="form-control text-gold" autocomplete="off">
+                </div>
+                <div class="form-group">
+                  <label for="mt5-password-input">MT5 Trader Password</label>
+                  <input type="password" id="mt5-password-input" class="form-control text-gold" autocomplete="off">
+                </div>
+                <button type="submit" class="btn btn-gold btn-block" id="link-broker-btn">Connect And Save</button>
+              </form>
+            </div>
+          </section>
+
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold">
+              <h3>Broker Library</h3>
+              <span class="panel-subtitle">Servers filter by broker</span>
+            </div>
+            <div class="panel-body broker-library" id="broker-library"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-symbols">
+        <div class="symbol-workspace">
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold">
+              <h3>All Symbols</h3>
+              <span class="panel-subtitle" id="asset-focus-hint">Broker symbol catalog</span>
+            </div>
+            <div class="panel-body">
+              <form id="custom-symbol-form" class="custom-symbol-row">
+                <input id="custom-symbol-input" class="form-control" type="text" placeholder="Add custom MT5 symbol, e.g. NAS100, Boom 1000 Index">
+                <button class="btn btn-gold" type="submit">Add</button>
+              </form>
+              <div class="symbol-list" id="available-symbols"></div>
+            </div>
+          </section>
+
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold">
+              <h3>Saved Symbols</h3>
+              <span class="panel-subtitle" id="configuring-symbol-label">Select a symbol to configure</span>
+            </div>
+            <div class="panel-body">
+              <div class="saved-symbol-list" id="saved-symbols"></div>
+              <form id="symbol-config-form" class="settings-form symbol-config">
+                <input type="hidden" id="symbol-config-name">
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="symbol-action">Action</label>
+                    <select id="symbol-action" class="form-control">
+                      <option value="BOTH">Buy and sell</option>
+                      <option value="BUY">Buy only</option>
+                      <option value="SELL">Sell only</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="symbol-lot-size">Lot size</label>
+                    <input type="number" id="symbol-lot-size" min="0.01" step="0.01" value="0.10" class="form-control">
+                  </div>
+                  <div class="form-group">
+                    <label for="symbol-max-trades">Trades per session</label>
+                    <input type="number" id="symbol-max-trades" min="1" max="50" value="3" class="form-control">
+                  </div>
+                  <div class="form-group">
+                    <label for="symbol-active-trades">Active trades</label>
+                    <input type="number" id="symbol-active-trades" min="1" max="10" value="1" class="form-control">
+                  </div>
+                  <div class="form-group">
+                    <label for="symbol-tp-points">Take profit points</label>
+                    <input type="number" id="symbol-tp-points" min="0" step="1" value="80" class="form-control">
+                  </div>
+                  <div class="form-group">
+                    <label for="symbol-sl-points">Stop loss points</label>
+                    <input type="number" id="symbol-sl-points" min="0" step="1" value="50" class="form-control">
+                  </div>
+                  <div class="form-group">
+                    <label for="symbol-style">Trading style</label>
+                    <select id="symbol-style" class="form-control">
+                      <option value="SCALP">Scalp</option>
+                      <option value="NORMAL">Normal</option>
+                      <option value="HYBRID">Hybrid</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="symbol-trailing-profit">Quick close profit USD</label>
+                    <input type="number" id="symbol-trailing-profit" min="0" step="0.5" value="3" class="form-control">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-gold btn-block">Save Symbol Rules</button>
+              </form>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-trades">
+        <div class="trade-workspace">
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold">
+              <h3>Trade Center</h3>
+              <button class="btn-text" id="refresh-trades-btn">Refresh</button>
+            </div>
+            <div class="panel-body">
+              <div class="trade-stats-grid">
+                <div><span class="metric-label">Balance</span><strong id="trade-balance-val">--</strong></div>
+                <div><span class="metric-label">Equity</span><strong id="trade-equity-val">--</strong></div>
+                <div><span class="metric-label">Open Trades</span><strong id="open-trade-count">0</strong></div>
+                <div><span class="metric-label">Floating P/L</span><strong id="floating-profit-val">$0.00</strong></div>
+              </div>
+              <div class="trade-actions">
+                <button class="btn btn-gold btn-outline" id="close-profitable-btn">Close Profitable</button>
+                <button class="btn btn-danger btn-outline" id="close-all-btn">Close All</button>
+              </div>
+              <form id="profit-target-close-form" class="profit-close-row">
+                <input id="profit-target-close-input" class="form-control" type="number" min="0" step="0.5" value="10">
+                <button class="btn btn-gold" type="submit">Auto Close At Total Profit</button>
+              </form>
+            </div>
+          </section>
+
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold">
+              <h3>Open MT5 Positions</h3>
+              <span class="panel-subtitle">Live positions from terminal</span>
+            </div>
+            <div class="panel-body open-trades-list" id="open-trades-list">
+              <div class="empty-state">Connect MT5 to load live positions.</div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-settings">
+        <div class="settings-workspace">
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold"><h3>Profile</h3></div>
+            <div class="panel-body">
+              <form id="settings-form" class="settings-form">
+                <div class="form-group">
+                  <label for="profile-name-input">Trader name</label>
+                  <input id="profile-name-input" class="form-control" type="text" value="Bhavik">
+                </div>
+                <div class="form-group">
+                  <label for="risk-trade-input">Risk per trade</label>
+                  <input type="range" id="risk-trade-input" min="0.1" max="5.0" step="0.1" value="1.0" class="gold-range">
+                  <span class="range-val" id="risk-trade-val">1.0%</span>
+                </div>
+                <div class="form-group">
+                  <label for="max-drawdown-input">Max daily drawdown</label>
+                  <input type="range" id="max-drawdown-input" min="1.0" max="15.0" step="0.5" value="5.0" class="gold-range">
+                  <span class="range-val val-red" id="max-drawdown-val">5.0%</span>
+                </div>
+                <div class="form-group">
+                  <label for="profit-target-input">Daily target USD</label>
+                  <input type="number" id="profit-target-input" min="100" max="10000" value="1000" class="form-control">
+                </div>
+                <div class="form-group">
+                  <label for="confidence-input">Minimum setup confidence</label>
+                  <input type="range" id="confidence-input" min="60" max="98" step="1" value="90" class="gold-range">
+                  <span class="range-val" id="confidence-val">90%</span>
+                </div>
+                <div class="toggle-group-row">
+                  <label class="feature-toggle">Micro shield <input type="checkbox" id="micro-shield-toggle" checked></label>
+                  <label class="feature-toggle">Sounds <input type="checkbox" id="sound-toggle" checked></label>
+                </div>
+                <button type="submit" class="btn btn-gold btn-block">Save Settings</button>
+              </form>
+            </div>
+          </section>
+
+          <section class="panel workspace-panel">
+            <div class="panel-header border-gold"><h3>Local Data</h3></div>
+            <div class="panel-body file-monitor-body">
+              <div class="path-item"><span class="path-title">Config Database</span><div class="path-string" id="config-path-text"></div></div>
+              <div class="path-item"><span class="path-title">Trade History</span><div class="path-string" id="trades-path-text"></div></div>
+              <div class="path-item"><span class="path-title">Execution Log</span><div class="path-string" id="logs-path-text"></div></div>
+              <div class="directory-actions">
+                <button class="btn btn-gold btn-outline" id="open-appdata-btn">Open Local Data</button>
+                <button class="btn btn-danger btn-outline" id="purge-data-btn">Purge Logs</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-support">
+        <div class="support-workspace">
+          <section class="panel support-panel">
+            <div class="panel-header border-gold">
+              <h3>In-App Support</h3>
+              <span class="panel-subtitle">Trading and setup help</span>
+            </div>
+            <div class="panel-body support-body">
+              <div class="support-chat" id="support-chat">
+                <div class="support-message support-bot">Tell me what is failing: MT5 login, symbols, bot activation, installer, or trade execution.</div>
+              </div>
+              <form id="support-form" class="support-input-row">
+                <input id="support-input" class="form-control" type="text" placeholder="Ask for help with setup or troubleshooting">
+                <button class="btn btn-gold" type="submit">Send</button>
+              </form>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="bot-overlay" id="bot-overlay">
+    <div class="overlay-handle" id="overlay-handle">
+      <span>Black Mamba Live</span>
+      <button class="btn-text" id="overlay-minimize-btn">Hide</button>
+    </div>
+    <div class="overlay-body">
+      <strong id="overlay-symbol">XAUUSD</strong>
+      <span id="overlay-state">Monitoring</span>
+      <span id="overlay-price">2348.50</span>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-wrapper"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>

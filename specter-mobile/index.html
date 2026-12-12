@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Spectre Mobile</title>
+  <link rel="manifest" href="./manifest.json" />
+  <style>
+    :root {
+      --bg: #050608;
+      --glass: rgba(14, 16, 22, 0.86);
+      --inner: rgba(8, 10, 14, 0.78);
+      --border: rgba(245, 176, 39, 0.22);
+      --gold: #f5b027;
+      --gold-2: #c98212;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, -apple-system, Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 76px; }
+    .topbar {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 16px;
+      background: rgba(5, 6, 8, 0.92);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(20px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 30px; height: 30px; object-fit: contain; }
+    .brand h1 { font-size: 1rem; letter-spacing: 0.05em; }
+    .brand h1 span { color: var(--gold); }
+    .pill { padding: 4px 10px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; border: 1px solid var(--border); color: #fde68a; background: rgba(245,176,39,0.14); }
+    .pill.off { color: #fca5a5; border-color: rgba(248,113,113,0.4); background: rgba(248,113,113,0.12); }
+
+    .page { display: none; padding: 14px; flex-direction: column; gap: 12px; max-width: 560px; margin: 0 auto; }
+    .page.active { display: flex; }
+    .card { background: var(--glass); border: 1px solid var(--border); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .inner { background: var(--inner); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px; }
+    h3 { font-size: 0.82rem; color: #fde68a; text-transform: uppercase; letter-spacing: 0.06em; }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 11px;
+      border: 1px solid rgba(255,255,255,0.12); background: #090b10; color: #fff; font-size: 0.88rem; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--gold); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { flex: 1; min-width: 84px; padding: 10px 12px; border-radius: 11px; border: none; font-weight: 600; font-size: 0.82rem; cursor: pointer; }
+    .gold { background: linear-gradient(135deg, var(--gold), var(--gold-2)); color: #050608; }
+    .dark { background: rgba(255,255,255,0.07); color: #f3f4f6; border: 1px solid rgba(255,255,255,0.12); }
+    pre { white-space: pre-wrap; font-size: 0.8rem; color: #e5e7eb; line-height: 1.45; }
+
+    .tabbar {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
+      display: grid; grid-template-columns: repeat(6, 1fr);
+      background: rgba(5, 6, 8, 0.96);
+      border-top: 1px solid var(--border);
+      padding: 6px 4px;
+    }
+    .tabbar button {
+      min-width: 0; padding: 8px 2px; border-radius: 9px;
+      background: transparent; color: var(--muted); font-size: 0.68rem; font-weight: 600;
+    }
+    .tabbar button.active { color: #fde68a; background: rgba(245,176,39,0.16); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./spectre-emblem.png" alt="Spectre" onerror="this.style.display='none'" />
+      <div>
+        <h1>SPECTRE <span>MOBILE</span></h1>
+        <div id="conn-label" class="muted" style="font-size:0.7rem;">Disconnected</div>
+      </div>
+    </div>
+    <span id="ai-pill" class="pill off">AI: --</span>
+  </header>
+
+  <!-- TAB 1: PC CONTROL & TELEMETRY -->
+  <section id="pg-control" class="page active">
+    <div class="card">
+      <h3>Spectre PC Connection</h3>
+      <input id="pc-url" placeholder="http://192.168.1.25:11435" />
+      <div class="row">
+        <button class="gold" onclick="connectPC()">Connect / Sync</button>
+        <button class="dark" onclick="toggleMasterAI()">Toggle AI ON/OFF</button>
+      </div>
+      <div id="pc-telemetry" class="muted">Enter your Spectre OS PC IP (shown in Spectre OS Center -> Nearby Drop).</div>
+    </div>
+
+    <div class="card">
+      <h3>Power &amp; Session</h3>
+      <div class="row">
+        <button class="dark" onclick="pcPower('lock')">Lock</button>
+        <button class="dark" onclick="pcPower('sleep')">Sleep</button>
+        <button class="dark" onclick="pcPower('hibernate')">Hibernate</button>
+      </div>
+      <div class="row">
+        <button class="dark" onclick="pcPower('restart')">Restart</button>
+        <button class="gold" onclick="pcPower('shutdown')">Shut Down</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Audio Boost (0 - 150%) &amp; Quick Launch</h3>
+      <input type="range" id="mob-vol" min="0" max="150" value="90" oninput="setVol(this.value)" />
+      <div class="row">
+        <button class="dark" onclick="launchApp('specter_studio_ide')">Spectre Studio</button>
+        <button class="dark" onclick="launchApp('task_manager')">Task Manager</button>
+        <button class="dark" onclick="toggleIcons(false)">Hide Desktop Icons</button>
+        <button class="dark" onclick="toggleIcons(true)">Show Desktop Icons</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: AURA & SPECTRE AI -->
+  <section id="pg-aura" class="page">
+    <div class="card">
+      <h3>AURA Voice &amp; Command</h3>
+      <div class="row">
+        <button class="gold" id="mob-voice-btn" onclick="startVoice()">Voice Talk</button>
+        <button class="dark" onclick="auraBriefing()">System Briefing</button>
+      </div>
+      <input id="aura-in" placeholder="Tell AURA to open apps, control PC, or answer..." />
+      <button class="gold" onclick="sendAura()">Send to AURA</button>
+      <div id="aura-out" class="inner"><pre>AURA responses appear here.</pre></div>
+    </div>
+
+    <div class="card">
+      <h3>Pending PC Permission Requests</h3>
+      <div id="mob-perms" class="muted">Tap Refresh to check pending AURA approvals.</div>
+      <button class="dark" onclick="refreshAura()">Refresh Approvals</button>
+    </div>
+
+    <div class="card">
+      <h3>Spectre AI Direct Chat (+ Live Web)</h3>
+      <input id="ai-in" placeholder="Ask Spectre AI anything..." />
+      <button class="gold" onclick="askAI()">Ask Spectre AI</button>
+      <div id="ai-out" class="inner"><pre>AI reply appears here.</pre></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: WALL STREET EDGE BLACK MAMBA -->
+  <section id="pg-trade" class="page">
+    <div class="card">
+      <h3>Wall Street Edge — Black Mamba</h3>
+      <select id="tr-sym">
+        <option>XAUUSD</option><option>EURUSD</option><option>GBPUSD</option>
+        <option>BTCUSD</option><option>Volatility 75 Index</option><option>Boom 1000 Index</option>
+      </select>
+      <div class="row">
+        <input id="tr-bal" type="number" value="1000" placeholder="Balance ($)" />
+        <input id="tr-risk" type="number" step="0.1" value="1.0" placeholder="Risk %" />
+      </div>
+      <div class="row">
+        <button class="gold" onclick="runBlackMamba()">Black Mamba Scan</button>
+        <button class="dark" onclick="runTradeAI()">AI Trade Co-Pilot</button>
+      </div>
+      <button class="dark" onclick="launchMT5()">Launch MT5 on PC</button>
+      <div id="tr-out" class="inner"><pre>Scan results and AI trade plan appear here.</pre></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: SPECTRE SOCIAL & MAIL -->
+  <section id="pg-social" class="page">
+    <div class="card">
+      <h3>Spectre Social Messenger</h3>
+      <div class="row">
+        <input id="soc-to" placeholder="To @username or email" />
+        <input id="soc-msg" placeholder="Write message..." />
+      </div>
+      <button class="gold" onclick="sendSocial()">Send Message</button>
+      <div id="soc-feed" class="inner muted">Tap Sync Social to load messages.</div>
+      <button class="dark" onclick="loadSocial()">Sync Social &amp; Mail</button>
+    </div>
+
+    <div class="card">
+      <h3>Spectre Mail</h3>
+      <input id="ml-to" placeholder="To email" />
+      <input id="ml-sub" placeholder="Subject" />
+      <textarea id="ml-body" rows="2" placeholder="Email body..."></textarea>
+      <button class="gold" onclick="sendMail()">Send Spectre Mail</button>
+      <div id="ml-feed" class="inner muted">Inbox appears here.</div>
+    </div>
+  </section>
+
+  <!-- TAB 5: EXPLORER & DOWNLOADS -->
+  <section id="pg-files" class="page">
+    <div class="card">
+      <h3>Remote AI File Search (PC)</h3>
+      <div class="row">
+        <input id="exp-q" placeholder="e.g. Find the PDF I downloaded" />
+        <button class="gold" onclick="searchPCFiles()">Search</button>
+      </div>
+      <div id="exp-out" class="inner muted">Matching files on your Spectre PC appear here.</div>
+    </div>
+
+    <div class="card">
+      <h3>Remote PC Download Manager</h3>
+      <input id="dl-url" placeholder="Paste APK, EXE, ZIP, or Video URL..." />
+      <div class="row">
+        <select id="dl-mode"><option value="file">Direct File (aria2)</option><option value="media">Video / Audio (yt-dlp)</option></select>
+        <button class="gold" onclick="startPCDownload()">Download on PC</button>
+      </div>
+      <div id="dl-out" class="muted">Downloads save directly to your PC's ~/Downloads.</div>
+    </div>
+  </section>
+
+  <!-- TAB 6: SPECTRE DROP (PHONE -> PC TRANSFER) -->
+  <section id="pg-drop" class="page">
+    <div class="card">
+      <h3>Spectre Drop — Send File from Phone to PC</h3>
+      <p class="muted">Transfers directly over local Wi-Fi/Hotspot to your PC's ~/Downloads/SpectreDrop with zero mobile data.</p>
+      <input type="file" id="drop-file" />
+      <button class="gold" onclick="dropFileToPC()">Send File to Spectre PC</button>
+      <div id="drop-out" class="muted">Select any photo, APK, video, or document above.</div>
+    </div>
+    <div class="card">
+      <h3>Shared Clipboard &amp; AI Voice Notes (Synced to PC)</h3>
+      <input id="clip-text" placeholder="Text to push to Spectre PC clipboard..." />
+      <div class="row">
+        <button class="dark" onclick="pushClipboard()">Push to PC</button>
+        <button class="dark" onclick="pullClipboard()">Pull from PC</button>
+      </div>
+      <textarea id="note-in" rows="2" placeholder="Dictate or type a quick note — Spectre AI summarizes &amp; saves to ~/Documents/SpectreNotes/"></textarea>
+      <button class="gold" onclick="saveVoiceNote()">AI Summarize &amp; Save to PC</button>
+      <div id="note-out" class="muted">Notes appear in Spectre Explorer -> Documents -> SpectreNotes.</div>
+    </div>
+  </section>
+
+  <!-- BOTTOM NAVIGATION BAR -->
+  <nav class="tabbar">
+    <button class="active" onclick="openTab('control', this)">Control</button>
+    <button onclick="openTab('aura', this)">AURA</button>
+    <button onclick="openTab('trade', this)">Trading</button>
+    <button onclick="openTab('social', this)">Social</button>
+    <button onclick="openTab('files', this)">Files</button>
+    <button onclick="openTab('drop', this)">Drop</button>
+  </nav>
+
+  <script src="./mobile.js"></script>
+</body>
+</html>

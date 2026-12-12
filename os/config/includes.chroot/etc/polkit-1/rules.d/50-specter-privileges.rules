@@ -1,0 +1,12 @@
+/* Allow Specter OS users in sudo/plugdev/netdev groups to manage Waydroid, Wi-Fi, Bluetooth, and Power seamlessly */
+polkit.addRule(function(action, subject) {
+    if (subject.isInGroup("sudo") || subject.user === "specter") {
+        if (
+            action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+            action.id.indexOf("org.freedesktop.login1.") === 0 ||
+            action.id.indexOf("org.freedesktop.policykit.exec") === 0
+        ) {
+            return polkit.Result.YES;
+        }
+    }
+});

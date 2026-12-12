@@ -33,6 +33,12 @@ PROVIDER_PRESETS: dict[str, dict[str, str]] = {
         "default_model": "claude-3-5-sonnet-latest",
         "protocol": "anthropic",
     },
+    "cloudflare": {
+        "label": "Cloudflare Workers AI",
+        "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+        "default_model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "protocol": "openai",
+    },
     "custom": {
         "label": "Custom OpenAI-Compatible Endpoint",
         "base_url": "http://127.0.0.1:8080/v1",
@@ -43,34 +49,46 @@ PROVIDER_PRESETS: dict[str, dict[str, str]] = {
 
 RECOMMENDED_LOCAL_MODELS: list[dict[str, str]] = [
     {
-        "name": "dolphin-mistral",
-        "size": "4.1 GB",
-        "tag": "Uncensored",
-        "description": "Fast, uncensored general-purpose & developer assistant model.",
+        "name": "qwen2.5:1.5b",
+        "size": "1.0 GB",
+        "tag": "Ultra-Fast CPU",
+        "description": "Instant responses on any laptop CPU (no GPU needed). Great everyday OS assistant.",
     },
     {
-        "name": "dolphin-llama3:8b",
-        "size": "4.7 GB",
-        "tag": "Uncensored",
-        "description": "Strong uncensored Llama 3 fine-tune for unrestricted local use.",
+        "name": "qwen2.5-coder:1.5b",
+        "size": "1.0 GB",
+        "tag": "Fast Coding",
+        "description": "Super-fast offline coding & terminal assistant for laptops and Live USB.",
     },
     {
-        "name": "qwen2.5-coder:7b",
-        "size": "4.7 GB",
-        "tag": "Coding",
-        "description": "High-accuracy local coding, debugging, and shell assistant.",
-    },
-    {
-        "name": "deepseek-r1:8b",
-        "size": "4.9 GB",
-        "tag": "Reasoning",
-        "description": "Local reasoning model for complex architecture & math tasks.",
+        "name": "dolphin-phi",
+        "size": "1.6 GB",
+        "tag": "Fast Uncensored",
+        "description": "Lightweight, fast uncensored local model that runs smoothly on normal CPUs.",
     },
     {
         "name": "llama3.2:3b",
         "size": "2.0 GB",
-        "tag": "Lightweight",
-        "description": "Ultra-fast compact model for low-RAM laptops and Live USB sessions.",
+        "tag": "Balanced Fast",
+        "description": "High-quality fast 3B model for chat, reasoning, and trading analysis.",
+    },
+    {
+        "name": "dolphin-mistral",
+        "size": "4.1 GB",
+        "tag": "Uncensored 7B",
+        "description": "Full 7B uncensored general-purpose & developer assistant (best with 8GB+ RAM/GPU).",
+    },
+    {
+        "name": "qwen2.5-coder:7b",
+        "size": "4.7 GB",
+        "tag": "Pro Coding 7B",
+        "description": "High-accuracy local coding, debugging, and Specter Studio agent model.",
+    },
+    {
+        "name": "deepseek-r1:8b",
+        "size": "4.9 GB",
+        "tag": "Deep Reasoning",
+        "description": "Local reasoning model for complex architecture, math, and strategy analysis.",
     },
 ]
 

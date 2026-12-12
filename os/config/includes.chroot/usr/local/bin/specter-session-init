@@ -1,0 +1,29 @@
+#!/bin/bash
+# Runs automatically on every Spectre OS desktop login:
+# 1. Sets comfortable startup audio volume (90%) and unmutes speakers
+# 2. Ensures Spectre AI & OS Control Gateway is online on port 11435
+# 3. Launches the Spectre OS Black & Gold Welcome Wizard on first boot
+
+sleep 1
+if command -v wpctl >/dev/null 2>&1; then
+  wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || true
+  wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.90 || true
+elif command -v pactl >/dev/null 2>&1; then
+  pactl set-sink-mute @DEFAULT_SINK@ 0 || true
+  pactl set-sink-volume @DEFAULT_SINK@ 90% || true
+fi
+
+# Verify Spectre Gateway is running; start directly as fallback if systemd user unit hasn't spawned yet
+if ! curl -fsS http://127.0.0.1:11435/api/health >/dev/null 2>&1; then
+  systemctl --user start specter-ai-gateway.service >/dev/null 2>&1 || true
+  sleep 2
+fi
+if ! curl -fsS http://127.0.0.1:11435/api/health >/dev/null 2>&1; then
+  nohup /usr/bin/python3 /opt/specter/specter-ai/gateway.py >/tmp/specter-gateway.log 2>&1 &
+  sleep 2
+fi
+
+SETUP_MARKER="${HOME}/.config/specter-ai/setup_complete.json"
+if [ ! -f "${SETUP_MARKER}" ]; then
+  chromium --app=http://127.0.0.1:11435/setup.html --class=SpecterSetup --window-size=980,700 &
+fi

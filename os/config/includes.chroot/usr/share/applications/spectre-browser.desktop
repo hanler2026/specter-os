@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Spectre Browser
+Comment=Fast, Private Web Browser for Spectre OS
+Exec=chromium --homepage=http://127.0.0.1:11435 %U
+Icon=/usr/share/pixmaps/spectre/spectre-emblem.png
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;

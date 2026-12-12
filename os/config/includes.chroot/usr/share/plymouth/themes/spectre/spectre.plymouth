@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Spectre OS
+Description=Spectre OS — Limitless by Design Boot Splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/spectre
+ScriptFile=/usr/share/plymouth/themes/spectre/spectre.script

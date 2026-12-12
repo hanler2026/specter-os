@@ -1,3 +1,3 @@
-"""Specter AI — Local + BYOK Hybrid AI Engine with Master ON/OFF Control."""
+"""Spectre AI — Local + BYOK Hybrid AI Engine, AURA Companion & OS Ecosystem."""
 
-__version__ = "0.1.0-dev"
+__version__ = "0.2.0-dev"

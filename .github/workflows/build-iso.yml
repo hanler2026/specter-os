@@ -30,6 +30,30 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
           df -h
 
+      - name: Build and bundle Spectre Mobile APK into OS image
+        run: |
+          mkdir -p specter-mobile/android/app/src/main/assets os/config/includes.chroot/opt/specter/downloads
+          cp specter-mobile/index.html specter-mobile/mobile.js specter-mobile/manifest.json specter-mobile/spectre-emblem.png specter-mobile/android/app/src/main/assets/ || true
+        continue-on-error: true
+
+      - name: Set up JDK 17 for bundled Spectre Mobile APK
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Gradle 8.9 for bundled Spectre Mobile APK
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Compile Spectre Mobile APK for OS bundling
+        run: |
+          cd specter-mobile/android
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../spectre-mobile.apk
+        continue-on-error: true
+
       - name: Build Debian live-build container
         run: |
           docker build -t specter-os-builder -f Dockerfile.builder .

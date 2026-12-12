@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Spectre Studio
+Comment=Spectre OS Autonomous Coding IDE & Agentic Harness
+Exec=/usr/local/bin/specter-studio gui
+Icon=/usr/share/pixmaps/spectre/spectre-studio.jpg
+Terminal=false
+Categories=Development;IDE;
+StartupWMClass=SpecterStudio

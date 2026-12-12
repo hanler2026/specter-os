@@ -44,12 +44,30 @@ def _ensure_waydroid_ready() -> bool:
         return False
     cfg_file = Path("/var/lib/waydroid/waydroid.cfg")
     if not cfg_file.exists():
-        print("[specter-bridge] First-time Android setup: initializing Waydroid image (GAPPS)...")
-        rc = _run(["pkexec", "waydroid", "init", "-s", "GAPPS", "-f"])
+        print("[specter-bridge] First-time Android setup: downloading Waydroid Android image (requires internet)...")
+        rc = _run(["sudo", "-n", "waydroid", "init", "-s", "GAPPS", "-f"])
         if rc != 0:
-            print("Hint: You can also run `sudo waydroid init -s VANILLA` manually.", file=sys.stderr)
+            print("[specter-bridge] Retrying with VANILLA Android image...")
+            rc = _run(["sudo", "-n", "waydroid", "init", "-s", "VANILLA", "-f"])
+        if rc != 0:
+            print("Hint: Connect to Wi-Fi first, then run `sudo waydroid init -s VANILLA`.", file=sys.stderr)
             return False
-    _run(["pkexec", "systemctl", "start", "waydroid-container"])
+    _run(["sudo", "-n", "systemctl", "start", "waydroid-container"])
+    # Ensure Waydroid user session is running before installing APKs
+    st = subprocess.run(["waydroid", "status"], capture_output=True, text=True)
+    if "Session:\tRUNNING" not in st.stdout:
+        print("[specter-bridge] Starting Android session...")
+        subprocess.Popen(["waydroid", "session", "start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        import time
+        for _ in range(15):
+            time.sleep(1)
+            chk = subprocess.run(["waydroid", "status"], capture_output=True, text=True)
+            if "Session:\tRUNNING" in chk.stdout:
+                break
+    # Enable native laptop multi-window mode (each APK opens as its own desktop window, not an emulator)
+    # and seamless mouse/clipboard integration with Linux & Windows apps
+    subprocess.run(["waydroid", "prop", "set", "persist.waydroid.multi_windows", "true"], capture_output=True)
+    subprocess.run(["waydroid", "prop", "set", "persist.waydroid.cursor_on_subsurface", "true"], capture_output=True)
     return True
 
 
@@ -72,6 +90,10 @@ def handle_windows(path: Path) -> int:
     WINE_PREFIX.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["WINEPREFIX"] = str(WINE_PREFIX)
+    env["WINEDEBUG"] = "-all"
+    if not (WINE_PREFIX / "system.reg").exists():
+        print("[specter-bridge] Initializing Specter Windows compatibility layer (first run)...")
+        _run(["wineboot", "--init"], env=env)
     if path.suffix.lower() == ".msi":
         return _run([wine_bin, "msiexec", "/i", str(path)], env=env)
     return _run([wine_bin, str(path)], env=env)
@@ -84,7 +106,7 @@ def handle_appimage(path: Path) -> int:
 
 
 def handle_deb(path: Path) -> int:
-    return _run(["pkexec", "apt-get", "install", "-y", str(path)])
+    return _run(["sudo", "-n", "apt-get", "install", "-y", str(path)])
 
 
 def cmd_open(args: argparse.Namespace) -> int:

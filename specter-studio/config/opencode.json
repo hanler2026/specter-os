@@ -1,0 +1,42 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "specter-ai": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Specter AI Gateway (Auto Local / BYOK)",
+      "options": {
+        "baseURL": "http://127.0.0.1:11435/v1",
+        "apiKey": "specter-local"
+      },
+      "models": {
+        "specter-auto": {
+          "name": "Specter AI (Follows OS Mode & Master Switch)"
+        },
+        "dolphin-mistral": {
+          "name": "Dolphin Mistral (Uncensored Local)"
+        },
+        "qwen2.5-coder:7b": {
+          "name": "Qwen 2.5 Coder 7B (Local)"
+        },
+        "deepseek-r1:8b": {
+          "name": "DeepSeek R1 8B (Local Reasoning)"
+        }
+      }
+    },
+    "ollama-local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Ollama Direct (Offline Local Models)",
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1",
+        "apiKey": "ollama"
+      },
+      "models": {
+        "dolphin-mistral": { "name": "Dolphin Mistral (Uncensored)" },
+        "dolphin-llama3:8b": { "name": "Dolphin Llama3 8B (Uncensored)" },
+        "qwen2.5-coder:7b": { "name": "Qwen 2.5 Coder 7B" },
+        "llama3.2:3b": { "name": "Llama 3.2 3B (Lightweight)" }
+      }
+    }
+  },
+  "model": "specter-ai/specter-auto"
+}

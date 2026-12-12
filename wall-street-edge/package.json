@@ -1,0 +1,8 @@
+{
+  "name": "wall-street-edge",
+  "version": "1.0.0",
+  "description": "Wall Street Edge - Premium Forex Trading Terminal featuring the Black Mamba Bot",
+  "main": "main.js",
+  "author": "Specter AI Core Development Team",
+  "license": "MIT"
+}

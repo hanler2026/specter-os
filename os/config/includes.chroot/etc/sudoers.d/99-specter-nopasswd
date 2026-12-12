@@ -1,0 +1,3 @@
+# Allow passwordless Waydroid, NetworkManager, and Specter Bridge operations for Specter OS users
+%sudo ALL=(ALL) NOPASSWD: /usr/bin/waydroid, /bin/systemctl start waydroid-container, /bin/systemctl stop waydroid-container, /bin/systemctl restart waydroid-container, /bin/systemctl start ollama, /bin/systemctl stop ollama, /usr/bin/nmcli, /usr/bin/apt-get, /usr/sbin/chpasswd
+specter ALL=(ALL) NOPASSWD: ALL

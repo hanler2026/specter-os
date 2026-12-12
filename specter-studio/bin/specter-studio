@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Specter Studio — Unified Launcher (OpenCode v2.5.1 Engine fused with Specter OS)
+# Verified directly against anomalyco/opencode v2.5.1 source (electron-builder.config.ts & serve.ts)
+#
+# Usage:
+#   specter-studio            -> Launch full Specter Studio Desktop IDE (Electron app)
+#   specter-studio cli [dir]  -> Launch Specter Studio Terminal TUI
+#   specter-studio web        -> Launch Specter Studio Server + Web UI on 127.0.0.1:4096
+
+WORKSPACE="${HOME}/SpecterApps"
+mkdir -p "${WORKSPACE}" "${HOME}/.config/opencode"
+
+# Ensure Specter Studio default config & AGENTS.md are present for the user
+if [ ! -f "${HOME}/.config/opencode/opencode.json" ] && [ -f "/opt/specter/specter-studio/config/opencode.json" ]; then
+  cp "/opt/specter/specter-studio/config/opencode.json" "${HOME}/.config/opencode/opencode.json"
+fi
+if [ ! -f "${WORKSPACE}/AGENTS.md" ] && [ -f "/opt/specter/specter-studio/config/AGENTS.md" ]; then
+  cp "/opt/specter/specter-studio/config/AGENTS.md" "${WORKSPACE}/AGENTS.md"
+fi
+
+find_desktop_bin() {
+  for candidate in \
+    "/opt/OpenCode/ai.opencode" \
+    "/usr/bin/ai.opencode" \
+    "/usr/local/bin/ai.opencode" \
+    "$(command -v ai.opencode 2>/dev/null || true)" \
+    "$(command -v opencode-desktop 2>/dev/null || true)"; do
+    if [ -n "${candidate}" ] && [ -x "${candidate}" ]; then
+      echo "${candidate}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+MODE="${1:-gui}"
+
+case "${MODE}" in
+  cli)
+    TARGET="${2:-${WORKSPACE}}"
+    cd "${TARGET}"
+    exec opencode
+    ;;
+  web)
+    cd "${WORKSPACE}"
+    if ! curl -fsS "http://127.0.0.1:4096" >/dev/null 2>&1; then
+      opencode serve --hostname 127.0.0.1 --port 4096 >/tmp/specter-studio-server.log 2>&1 &
+      sleep 2
+    fi
+    exec chromium --app=http://127.0.0.1:4096 --class=SpecterStudio
+    ;;
+  gui|*)
+    DESKTOP_BIN="$(find_desktop_bin || true)"
+    if [ -n "${DESKTOP_BIN}" ]; then
+      exec "${DESKTOP_BIN}" "${WORKSPACE}"
+    elif command -v opencode >/dev/null 2>&1; then
+      cd "${WORKSPACE}"
+      exec gnome-terminal --title="Specter Studio" -- opencode
+    else
+      exec chromium --app=http://127.0.0.1:11435 --class=SpecterStudio
+    fi
+    ;;
+esac

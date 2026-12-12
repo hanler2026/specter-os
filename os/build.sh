@@ -32,6 +32,12 @@ mkdir -p "${OPT_SPECTER}"
 cp -r "${ROOT_DIR}/specter-ai" "${OPT_SPECTER}/specter-ai"
 cp -r "${ROOT_DIR}/specter-bridge" "${OPT_SPECTER}/specter-bridge"
 cp -r "${ROOT_DIR}/specter-ui" "${OPT_SPECTER}/specter-ui"
+cp -r "${ROOT_DIR}/specter-studio" "${OPT_SPECTER}/specter-studio"
+cp -r "${ROOT_DIR}/wall-street-edge" "${OPT_SPECTER}/wall-street-edge"
+if [ -f "${ROOT_DIR}/specter-mobile/spectre-mobile.apk" ]; then
+  mkdir -p "${OPT_SPECTER}/downloads"
+  cp "${ROOT_DIR}/specter-mobile/spectre-mobile.apk" "${OPT_SPECTER}/downloads/spectre-mobile.apk"
+fi
 
 # Ensure hook scripts have executable permissions and LF line endings
 chmod +x "${OS_DIR}"/config/hooks/live/*.hook.chroot
@@ -54,7 +60,7 @@ lb config \
   --debian-installer none \
   --binary-images iso-hybrid \
   --bootloaders "grub-efi,syslinux" \
-  --bootappend-live "boot=live components quiet splash username=specter hostname=specter-os" \
+  --bootappend-live "boot=live components quiet splash username=specter user-fullname=Specter_User hostname=specter-os persistence" \
   --iso-application "Specter OS ${VERSION}" \
   --iso-volume "SPECTER_OS" \
   --apt-recommends true \

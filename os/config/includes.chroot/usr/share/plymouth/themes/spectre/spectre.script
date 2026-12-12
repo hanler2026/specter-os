@@ -1,0 +1,11 @@
+Window.SetBackgroundTopColor(0.02, 0.02, 0.03);
+Window.SetBackgroundBottomColor(0.02, 0.02, 0.03);
+
+splash_img = Image("spectre-boot-splash.jpg");
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+scaled = splash_img.Scale(screen_w, screen_h);
+sprite = Sprite(scaled);
+sprite.SetX(0);
+sprite.SetY(0);
+sprite.SetZ(-10);

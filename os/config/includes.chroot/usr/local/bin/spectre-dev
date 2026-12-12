@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Spectre OS Developer Environment & SDK Bootstrapper
+# Usage:
+#   spectre-dev setup-android   -> Installs Android SDK cmdline-tools + platform-tools + build-tools (API 34) + Gradle
+#   spectre-dev setup-bun       -> Installs Bun runtime for TypeScript/OpenCode builds
+#   spectre-dev setup-rust      -> Installs Rust toolchain (rustup + cargo)
+#   spectre-dev setup-ai-clis   -> Installs Codex CLI & Claude Code CLI via npm
+
+CMD="${1:-help}"
+
+case "${CMD}" in
+  setup-android)
+    echo "[Spectre Dev] Setting up Android SDK (API 34) + Gradle in ~/Android/Sdk..."
+    SDK_DIR="${HOME}/Android/Sdk"
+    mkdir -p "${SDK_DIR}/cmdline-tools"
+    if [ ! -d "${SDK_DIR}/cmdline-tools/latest" ]; then
+      curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-cmdline.zip
+      unzip -q /tmp/android-cmdline.zip -d "${SDK_DIR}/cmdline-tools"
+      mv "${SDK_DIR}/cmdline-tools/cmdline-tools" "${SDK_DIR}/cmdline-tools/latest"
+      rm -f /tmp/android-cmdline.zip
+    fi
+    export ANDROID_HOME="${SDK_DIR}"
+    export PATH="${SDK_DIR}/cmdline-tools/latest/bin:${SDK_DIR}/platform-tools:${PATH}"
+    yes | sdkmanager --licenses >/dev/null 2>&1 || true
+    sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+    grep -q "ANDROID_HOME" "${HOME}/.bashrc" || cat <<'EOF' >> "${HOME}/.bashrc"
+export ANDROID_HOME="$HOME/Android/Sdk"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+EOF
+    echo "[Spectre Dev] Android APK build environment ready! Run 'gradle assembleDebug' inside any Android project."
+    ;;
+  setup-bun)
+    curl -fsSL https://bun.sh/install | bash
+    ;;
+  setup-rust)
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    ;;
+  setup-ai-clis)
+    sudo npm install -g @openai/codex @anthropic-ai/claude-code || npm install -g @openai/codex @anthropic-ai/claude-code
+    ;;
+  *)
+    echo "Spectre Dev SDK Manager"
+    echo "  spectre-dev setup-android   Install Android SDK (API 34) for building .apk files"
+    echo "  spectre-dev setup-bun       Install Bun runtime"
+    echo "  spectre-dev setup-rust      Install Rust / Cargo"
+    echo "  spectre-dev setup-ai-clis   Install Codex CLI & Claude Code CLI"
+    ;;
+esac
