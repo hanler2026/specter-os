@@ -1,13 +1,20 @@
-"""Real OS Settings & Hardware Controls for Specter OS (Wi-Fi, Bluetooth, Sound, Power, Trackpad)."""
+"""Linux desktop integrations; incomplete controls return explicit unsupported results."""
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from version import get_version
+
+
+WALLPAPER_DIR = Path("/usr/share/backgrounds/spectre")
+WALLPAPER_NAMES = {"spectre-mountain-gold.jpg", "spectre-gold-waves.jpg"}
 
 
 def _run(cmd: list[str], timeout: int = 12) -> tuple[int, str, str]:
@@ -32,7 +39,7 @@ def get_system_overview() -> dict[str, Any]:
             battery = None
 
     return {
-        "os": "Specter OS 0.2 (Developer & Student Edition)",
+        "os": f"Specter OS {get_version()}",
         "kernel": platform.release(),
         "arch": platform.machine(),
         "host": platform.node(),
@@ -140,30 +147,38 @@ def audio_set(volume_pct: int | None = None, mute: bool | None = None) -> dict[s
     if not shutil.which("wpctl"):
         return {"ok": False, "error": "wpctl not available"}
     if mute is not None:
-        _run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if mute else "0"])
+        rc, out, err = _run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if mute else "0"])
+        if rc != 0:
+            return {"ok": False, "error": err or out or "Could not update the audio mute state."}
     if volume_pct is not None:
         clamped = max(0, min(150, int(volume_pct)))
-        _run(["wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", f"{clamped}%"])
+        rc, out, err = _run(["wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", f"{clamped}%"])
+        if rc != 0:
+            return {"ok": False, "error": err or out or "Could not update the audio volume."}
     return {"ok": True, **audio_status()}
 
 
 # ---------------- TRACKPAD & PERSONALIZATION ----------------
 def toggle_trackpad(tap_to_click: bool | None = None, natural_scroll: bool | None = None) -> dict[str, Any]:
-    if not shutil.which("gsettings"):
-        return {"ok": False, "error": "gsettings not available"}
-    if tap_to_click is not None:
-        _run(["gsettings", "set", "org.gnome.desktop.peripherals.touchpad", "tap-to-click", "true" if tap_to_click else "false"])
-    if natural_scroll is not None:
-        _run(["gsettings", "set", "org.gnome.desktop.peripherals.touchpad", "natural-scroll", "true" if natural_scroll else "false"])
-    return {"ok": True}
+    del tap_to_click, natural_scroll
+    return {
+        "ok": False,
+        "error": "Touchpad controls are not connected to the current Plasma session yet. Use System Settings > Mouse & Touchpad.",
+    }
 
 
 # ---------------- POWER (SLEEP / HIBERNATE / LOCK / RESTART / SHUTDOWN) ----------------
 def power_action(action: str) -> dict[str, Any]:
     if platform.system() != "Linux":
         return {"ok": False, "error": f"Power action '{action}' is only active on Specter OS Linux."}
+    if action == "lock":
+        rc, out, err = _run(["loginctl", "lock-session"], timeout=10)
+        return {
+            "ok": rc == 0,
+            "message": out or err or "Session locked. Enter your Linux account password to return.",
+        }
+
     mapping = {
-        "lock": ["loginctl", "lock-session"],
         "sleep": ["systemctl", "suspend"],
         "hibernate": ["systemctl", "hibernate"],
         "restart": ["systemctl", "reboot"],
@@ -177,31 +192,62 @@ def power_action(action: str) -> dict[str, Any]:
 
 
 def toggle_desktop_icons(show: bool) -> dict[str, Any]:
-    if not shutil.which("gnome-extensions"):
-        return {"ok": False, "error": "gnome-extensions not available on this host."}
-    action = "enable" if show else "disable"
-    rc, out, err = _run(["gnome-extensions", action, "ding@rastersoft.com"])
-    return {"ok": rc == 0, "show": show, "message": out or err or f"Desktop icons {'shown' if show else 'hidden'}."}
+    del show
+    return {"ok": False, "error": "Desktop icon controls are not implemented in the current Plasma preview."}
 
 
 def set_wallpaper(wallpaper_path: str) -> dict[str, Any]:
-    if not shutil.which("gsettings"):
-        return {"ok": False, "error": "gsettings not available on this host."}
-    uri = wallpaper_path if wallpaper_path.startswith("file://") else f"file://{wallpaper_path}"
-    _run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", uri])
-    _run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri-dark", uri])
-    _run(["gsettings", "set", "org.gnome.desktop.screensaver", "picture-uri", uri])
-    return {"ok": True, "uri": uri}
+    name = Path(wallpaper_path.replace("\\", "/")).name
+    if name not in WALLPAPER_NAMES:
+        return {"ok": False, "error": "Choose one of the bundled Specter wallpapers."}
+
+    applied = False
+    if platform.system() == "Linux":
+        wallpaper_file = WALLPAPER_DIR / name
+        command = shutil.which("plasma-apply-wallpaperimage")
+        if not command or not wallpaper_file.is_file():
+            return {"ok": False, "error": "The Plasma wallpaper service or bundled wallpaper is unavailable."}
+        rc, out, err = _run([command, "-f", "preserveAspectCrop", str(wallpaper_file)], timeout=15)
+        if rc != 0:
+            return {"ok": False, "error": err or out or "Plasma could not apply the wallpaper."}
+        applied = True
+
+    config_dir = Path.home() / ".config" / "specter-ai"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    prefs_path = config_dir / "desktop.json"
+    prefs_path.write_text(json.dumps({"wallpaper": name}, indent=2), encoding="utf-8")
+    if os.name != "nt":
+        try:
+            os.chmod(prefs_path, 0o600)
+        except OSError:
+            pass
+    return {
+        "ok": True,
+        "wallpaper": f"/assets/{name}",
+        "applied": applied,
+        "message": "Wallpaper applied to the Plasma session." if applied else "Saved for the web prototype preview.",
+    }
+
+
+def get_desktop_preferences() -> dict[str, str]:
+    prefs_path = Path.home() / ".config" / "specter-ai" / "desktop.json"
+    try:
+        prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        prefs = {}
+    name = str(prefs.get("wallpaper", "spectre-mountain-gold.jpg"))
+    if name not in {"spectre-mountain-gold.jpg", "spectre-gold-waves.jpg"}:
+        name = "spectre-mountain-gold.jpg"
+    return {"wallpaper": f"/assets/{name}"}
 
 
 def launch_system_tool(tool: str) -> dict[str, Any]:
     """Launch native Specter OS desktop tools (Task Manager, Display/Sound Settings, Files, Media)."""
     tools = {
-        "task_manager": ["gnome-system-monitor"],
-        "gnome_settings": ["gnome-control-center"],
+        "task_manager": ["plasma-systemmonitor"],
+        "desktop_settings": ["systemsettings"],
         "audio_mixer": ["pavucontrol"],
         "bluetooth_manager": ["blueman-manager"],
-        "installer": ["calamares"],
         "specter_studio_ide": ["/usr/local/bin/specter-studio", "gui"],
         "specter_studio_web": ["/usr/local/bin/specter-studio", "web"],
         "specter_studio_cli": ["/usr/local/bin/specter-studio", "cli"],

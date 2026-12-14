@@ -1,12 +1,18 @@
-name: Build Specter OS ISO
+name: Build Specter OS Prototype ISO
+
+permissions:
+  contents: read
 
 on:
   workflow_dispatch:
     inputs:
       suite:
-        description: "Debian base suite (bookworm or trixie)"
+        description: "Debian base suite"
+        type: choice
         required: false
         default: "trixie"
+        options:
+          - "trixie"
   push:
     branches: [main]
     paths:
@@ -14,51 +20,51 @@ on:
       - "specter-ai/**"
       - "specter-bridge/**"
       - "specter-ui/**"
+      - "specter-studio/**"
+      - "wall-street-edge/**"
+      - "scripts/**"
+      - "supabase/**"
       - "Dockerfile.builder"
+      - ".dockerignore"
       - ".github/workflows/build-iso.yml"
       - "VERSION"
 
 jobs:
-  build-iso:
+  build-live-image:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Specter OS repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Verify repository sources
+        run: |
+          bash -n os/build.sh scripts/build-container.sh scripts/build-wsl.sh os/config/hooks/live/*.hook.chroot
+          python -m compileall -q specter-ai specter-bridge specter-ui wall-street-edge tests scripts/check-debian-packages.py
+          python tests/verify_specter.py
+          node --check tests/audit_specter.mjs
+          node tests/audit_specter.mjs
+          python scripts/check-debian-packages.py
 
       - name: Free disk space on runner
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
           df -h
 
-      - name: Build and bundle Spectre Mobile APK into OS image
-        run: |
-          mkdir -p specter-mobile/android/app/src/main/assets os/config/includes.chroot/opt/specter/downloads
-          cp specter-mobile/index.html specter-mobile/mobile.js specter-mobile/manifest.json specter-mobile/spectre-emblem.png specter-mobile/android/app/src/main/assets/ || true
-        continue-on-error: true
-
-      - name: Set up JDK 17 for bundled Spectre Mobile APK
-        uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "17"
-
-      - name: Set up Gradle 8.9 for bundled Spectre Mobile APK
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
-      - name: Compile Spectre Mobile APK for OS bundling
-        run: |
-          cd specter-mobile/android
-          gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../spectre-mobile.apk
-        continue-on-error: true
-
       - name: Build Debian live-build container
         run: |
           docker build -t specter-os-builder -f Dockerfile.builder .
 
-      - name: Build Specter OS Bootable ISO
+      - name: Build Specter OS live-preview ISO
         env:
           SPECTER_SUITE: ${{ github.event.inputs.suite || 'trixie' }}
         run: |
@@ -69,13 +75,22 @@ jobs:
 
       - name: Verify ISO output
         run: |
+          test "$(find dist -maxdepth 1 -type f -name '*.iso' | wc -l)" -eq 1
+          test "$(find dist -maxdepth 1 -type f -name '*.sha256' | wc -l)" -eq 1
+          (cd dist && sha256sum --check *.sha256)
           ls -lh dist/
+          {
+            printf 'image=%s\n' "$(basename dist/*.iso)"
+            printf 'suite=trixie\narchitecture=amd64\n'
+            printf 'source_revision=%s\nbuild_run=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          } > dist/build-info.txt
 
       - name: Upload Specter OS ISO Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: specter-os-iso
+          name: specter-os-prototype-iso
           path: |
             dist/*.iso
             dist/*.sha256
+            dist/build-info.txt
           retention-days: 14

@@ -20,7 +20,7 @@
         <img src="/assets/spectre-emblem.png" alt="Spectre OS" class="brand-emblem" />
         <div>
           <h1>SPECTRE <span>OS</span></h1>
-          <span class="subtitle" id="profile-greeting">Limitless by Design — v0.2 Developer Edition</span>
+          <span class="subtitle" id="profile-greeting">Limitless by Design — v0.4.0-dev</span>
         </div>
       </div>
 
@@ -41,7 +41,6 @@
           <button class="nav-btn" data-tab="aura">AURA Assistant</button>
           <button class="nav-btn" data-tab="store">Spectre Store</button>
           <button class="nav-btn" data-tab="explorer">Spectre Explorer</button>
-          <button class="nav-btn" data-tab="nearby">Spectre Drop (Nearby)</button>
           <button class="nav-btn" data-tab="phonelink">Phone Link (ADB)</button>
           <button class="nav-btn" data-tab="network">Wi-Fi &amp; Bluetooth</button>
           <button class="nav-btn" data-tab="chat">Spectre AI</button>
@@ -78,7 +77,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn-secondary" onclick="launchTool('task_manager')">Task Manager</button>
-              <button class="btn-secondary" onclick="launchTool('gnome_settings')">All Hardware Settings</button>
+              <button class="btn-secondary" onclick="launchTool('desktop_settings')">Desktop Settings</button>
             </div>
           </div>
 
@@ -118,12 +117,10 @@
 
             <div class="glass-inner card">
               <h4>Personalization &amp; Desktop</h4>
-              <p class="muted small">Switch Black &amp; Gold wallpapers or hide/show desktop icons.</p>
+              <p class="muted small">Choose the Black &amp; Gold desktop wallpaper.</p>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn-secondary" onclick="setWall('/usr/share/backgrounds/spectre/spectre-mountain-gold.jpg')">Mountain Gold</button>
                 <button class="btn-secondary" onclick="setWall('/usr/share/backgrounds/spectre/spectre-gold-waves.jpg')">Obsidian Emblem</button>
-                <button class="btn-secondary" onclick="toggleIcons(true)">Show Icons</button>
-                <button class="btn-secondary" onclick="toggleIcons(false)">Hide Icons</button>
               </div>
             </div>
 
@@ -248,34 +245,7 @@
           <div id="exp-list" class="provider-list" style="max-height:360px;overflow:auto;"></div>
         </section>
 
-        <!-- TAB: SPECTRE DROP (OFFLINE NEARBY P2P) -->
-        <section id="tab-nearby" class="tab-view">
-          <div class="panel-header">
-            <div>
-              <h2>Spectre Drop — Offline Nearby Transfer &amp; Mesh Chat</h2>
-              <p class="muted">Automatically discovers nearby Spectre OS PCs on the same Wi-Fi or Hotspot — works with zero internet or mobile data.</p>
-            </div>
-            <button id="nearby-refresh-btn" class="btn-secondary">Refresh Peers</button>
-          </div>
-          <div id="nearby-self" class="muted small"></div>
-          <div id="nearby-peers" class="card-grid"></div>
-          <div class="glass-inner card">
-            <h4>Direct Offline Send (Message or File)</h4>
-            <div class="pull-bar">
-              <input id="nb-ip" class="glass-input" style="max-width:170px;" placeholder="Peer IP (e.g. 192.168.1.25)" />
-              <input id="nb-text" class="glass-input" placeholder="Offline message to peer..." />
-              <button id="nb-send-msg" class="btn-primary">Send Message</button>
-            </div>
-            <div class="pull-bar">
-              <input id="nb-file-path" class="glass-input" placeholder="Full local file path to send (saved to peer's Downloads/SpectreDrop)" />
-              <button id="nb-send-file" class="btn-secondary">Send File</button>
-            </div>
-            <div id="nb-status" class="muted small"></div>
-            <div id="nb-msgs" style="max-height:160px;overflow:auto;display:flex;flex-direction:column;gap:6px;"></div>
-          </div>
-        </section>
-
-        <!-- TAB: PHONE LINK (USB / WIRELESS ADB + 1-CLICK APK + SCRCPY MIRROR) -->
+<!-- TAB: PHONE LINK (USB / WIRELESS ADB + 1-CLICK APK + SCRCPY MIRROR) -->
         <section id="tab-phonelink" class="tab-view">
           <div class="panel-header">
             <div>
@@ -355,7 +325,7 @@
           <div id="chat-log" class="chat-log glass-inner">
             <div class="msg assistant">
               <div class="msg-meta">Specter AI</div>
-              <div class="msg-body">Welcome to Specter OS v0.2. Ask me anything, or open <strong>Specter Studio</strong> to build apps directly inside your OS.</div>
+              <div class="msg-body">Welcome to Specter OS. Ask me anything, or open <strong>Specter Studio</strong> to work on a project.</div>
             </div>
           </div>
 
@@ -549,8 +519,8 @@
         <section id="tab-apps" class="tab-view">
           <div class="panel-header">
             <div>
-              <h2>Specter Bridge — Universal App Compatibility</h2>
-              <p class="muted">Passwordless Android (.apk), full 32-bit + 64-bit Windows (.exe/.msi), Linux Flatpak, and Web/PWA apps.</p>
+              <h2>Specter App Compatibility</h2>
+              <p class="muted">Check which runtimes are installed. Compatibility varies by application; Android and macOS support are experimental.</p>
             </div>
           </div>
 
@@ -559,9 +529,10 @@
           <div class="glass-inner guide-box">
             <h3>Quick Commands in Specter OS</h3>
             <ul>
-              <li><strong>Install WhatsApp or any Android APK:</strong> Double-click the <code>.apk</code> file or run <code>specter-app install whatsapp.apk</code> (no root password needed!)</li>
-              <li><strong>Run Windows Apps (.exe / .msi):</strong> Double-click the installer or run <code>specter-app run setup.exe</code> (Wine32 + Wine64 pre-installed)</li>
-              <li><strong>Create Native Dock Web App:</strong> <code>specter-app pwa "WhatsApp" "https://web.whatsapp.com"</code></li>
+              <li><strong>Android (.apk):</strong> Optional Waydroid runtime; requires supported kernel Binder features, a Wayland session, and a compatible APK architecture.</li>
+              <li><strong>Windows (.exe / .msi):</strong> Wine can run some applications. Compatibility and setup requirements vary by app.</li>
+              <li><strong>Linux apps:</strong> Install supported Debian packages or Flatpaks through the available package tools.</li>
+              <li><strong>Web apps:</strong> A PWA launcher opens a website as a browser app; this is not native macOS or iOS compatibility.</li>
             </ul>
           </div>
         </section>
@@ -570,28 +541,30 @@
         <section id="tab-accounts" class="tab-view">
           <div class="panel-header">
             <div>
-              <h2>Specter Profile, Lock Screen &amp; Specter ID</h2>
-              <p class="muted">Set your profile name, lock screen PIN/password, or sign in with your optional Specter ID.</p>
+              <h2>Spectre Profile &amp; Spectre ID</h2>
+              <p class="muted">Your Linux password protects this device. Sign in to Spectre ID with any email provider to use cloud features such as the CRM.</p>
             </div>
             <a href="/setup.html" class="btn-secondary" style="text-decoration:none;">Open Setup Wizard</a>
           </div>
 
           <div class="card-grid">
             <div class="glass-inner card">
-              <h4>Local Profile &amp; Lock Screen PIN</h4>
+              <h4>Local Profile</h4>
               <input id="acc-name" class="glass-input" placeholder="Display Name" />
-              <input id="acc-pin" class="glass-input" type="password" placeholder="Set Lock Screen PIN / Password" />
-              <button id="acc-save-btn" class="btn-primary">Save Profile &amp; PIN</button>
+              <button id="acc-save-btn" class="btn-primary">Save Profile</button>
             </div>
 
             <div class="glass-inner card">
-              <h4>Specter ID (Optional Cloud Profile)</h4>
+              <h4>Spectre ID</h4>
+              <p class="muted small">Use any email provider. This is an account login, not an email inbox.</p>
               <input id="acc-email" class="glass-input" type="email" placeholder="Email address" />
               <input id="acc-pass" class="glass-input" type="password" placeholder="Password" />
               <div style="display:flex;gap:8px;">
                 <button id="acc-signin-btn" class="btn-primary">Sign In</button>
                 <button id="acc-signup-btn" class="btn-secondary">Create Specter ID</button>
+                <button id="acc-logout-btn" class="btn-secondary">Sign Out</button>
               </div>
+              <div id="acc-session-state" class="muted small" role="status" aria-live="polite"></div>
             </div>
           </div>
           <div id="acc-status" class="muted small"></div>

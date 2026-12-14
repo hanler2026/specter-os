@@ -19,6 +19,17 @@ WINE_PREFIX = Path.home() / ".local" / "share" / "specter-bridge" / "wineprefix"
 PWA_DIR = Path.home() / ".local" / "share" / "applications"
 
 
+def _privileged_command(command: list[str]) -> list[str]:
+    """Ask PolicyKit for a one-shot privilege instead of using passwordless sudo."""
+    pkexec = shutil.which("pkexec")
+    if pkexec:
+        return [pkexec, *command]
+    sudo = shutil.which("sudo")
+    if sudo:
+        return [sudo, *command]
+    return command
+
+
 def _run(cmd: list[str], env: dict[str, str] | None = None) -> int:
     print(f"[specter-bridge] Running: {' '.join(cmd)}")
     try:
@@ -29,12 +40,13 @@ def _run(cmd: list[str], env: dict[str, str] | None = None) -> int:
 
 
 def cmd_status(_args: argparse.Namespace) -> int:
-    print("=== Specter Bridge — Universal App Runtimes ===")
+    print("=== Specter App Runtime Status ===")
     print(f"Host OS       : {platform.system()} ({platform.machine()})")
-    print(f"Android (APK) : {'READY (Waydroid)' if shutil.which('waydroid') else 'NOT INSTALLED (run on Specter OS)'}")
-    print(f"Windows (EXE) : {'READY (Wine)' if (shutil.which('wine') or shutil.which('wine64')) else 'NOT INSTALLED'}")
-    print(f"Linux Flatpak : {'READY' if shutil.which('flatpak') else 'NOT INSTALLED'}")
-    print(f"Apple / PWA   : {'Darling + PWA' if shutil.which('darling') else 'PWA Web-App Wrapper Ready'}")
+    print(f"Android APKs  : {'Waydroid installed; app support varies' if shutil.which('waydroid') else 'Waydroid not installed (experimental)'}")
+    print(f"Windows apps  : {'Wine installed; app support varies' if (shutil.which('wine') or shutil.which('wine64')) else 'Wine not installed'}")
+    print(f"Linux Flatpak : {'Flatpak installed' if shutil.which('flatpak') else 'Flatpak not installed'}")
+    print(f"macOS apps    : {'Darling installed; experimental' if shutil.which('darling') else 'Darling not installed; experimental'}")
+    print("Web apps      : Browser/PWA support is separate from Apple app compatibility")
     return 0
 
 
@@ -45,14 +57,14 @@ def _ensure_waydroid_ready() -> bool:
     cfg_file = Path("/var/lib/waydroid/waydroid.cfg")
     if not cfg_file.exists():
         print("[specter-bridge] First-time Android setup: downloading Waydroid Android image (requires internet)...")
-        rc = _run(["sudo", "-n", "waydroid", "init", "-s", "GAPPS", "-f"])
+        rc = _run(_privileged_command(["waydroid", "init", "-s", "GAPPS", "-f"]))
         if rc != 0:
             print("[specter-bridge] Retrying with VANILLA Android image...")
-            rc = _run(["sudo", "-n", "waydroid", "init", "-s", "VANILLA", "-f"])
+            rc = _run(_privileged_command(["waydroid", "init", "-s", "VANILLA", "-f"]))
         if rc != 0:
             print("Hint: Connect to Wi-Fi first, then run `sudo waydroid init -s VANILLA`.", file=sys.stderr)
             return False
-    _run(["sudo", "-n", "systemctl", "start", "waydroid-container"])
+    _run(_privileged_command(["systemctl", "start", "waydroid-container"]))
     # Ensure Waydroid user session is running before installing APKs
     st = subprocess.run(["waydroid", "status"], capture_output=True, text=True)
     if "Session:\tRUNNING" not in st.stdout:
@@ -106,7 +118,7 @@ def handle_appimage(path: Path) -> int:
 
 
 def handle_deb(path: Path) -> int:
-    return _run(["sudo", "-n", "apt-get", "install", "-y", str(path)])
+    return _run(_privileged_command(["apt-get", "install", "-y", str(path)]))
 
 
 def cmd_open(args: argparse.Namespace) -> int:

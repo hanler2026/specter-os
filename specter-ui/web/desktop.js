@@ -12,23 +12,21 @@ const wallpapers = [
 const APP_TITLES = {
   system: "Spectre Settings",
   aura: "AURA Assistant",
+  crm: "Spectre CRM",
   store: "Spectre Store",
   explorer: "Spectre Explorer",
-  nearby: "Spectre Drop (Nearby)",
   phonelink: "Spectre Phone Link",
   network: "Wi-Fi & Bluetooth",
   studio: "Spectre Studio",
   trading: "Wall Street Edge — Black Mamba",
   keys: "Spectre AI Models & API Keys",
-  apps: "Universal Apps (Android & Windows)",
+  apps: "App Compatibility",
 };
 
 function updateClocks() {
   const now = new Date();
   const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   const dateStr = now.toLocaleDateString([], { weekday: "short", month: "short", day: "2-digit", year: "numeric" });
-  document.getElementById("lock-clock").textContent = timeStr;
-  document.getElementById("lock-date").textContent = dateStr;
   document.getElementById("top-clock").textContent = timeStr;
 }
 setInterval(updateClocks, 1000);
@@ -59,13 +57,13 @@ async function syncTelemetry() {
   if (!res.ok) return;
   const d = res.data;
   const name = d.profile?.display_name || "Spectre User";
-  document.getElementById("lock-username").textContent = name;
+  const wallpaper = d.desktop?.wallpaper;
+  if (wallpaper) document.body.style.backgroundImage = `url("${wallpaper}")`;
   document.getElementById("perf-disk").textContent = `${d.system?.disk_free_gb ?? "?"} GB`;
   document.getElementById("perf-ai").textContent = (d.config?.mode || "hybrid").toUpperCase();
   const bat = d.system?.battery_pct != null ? `${d.system.battery_pct}%` : "AC";
   document.getElementById("perf-bat").textContent = bat;
   document.getElementById("top-bat").textContent = bat;
-  document.getElementById("lock-bat").textContent = bat;
   if (d.audio?.volume_pct != null) {
     document.getElementById("top-vol").textContent = `Vol ${d.audio.volume_pct}%`;
   }
@@ -73,23 +71,10 @@ async function syncTelemetry() {
 syncTelemetry();
 setInterval(syncTelemetry, 10000);
 
-// Lock Screen
-document.getElementById("lock-form").onsubmit = (e) => {
-  e.preventDefault();
-  document.getElementById("lock-pin").value = "";
-  document.getElementById("lock-screen").classList.add("hidden");
-  document.getElementById("desktop-shell").classList.remove("hidden");
-};
-
-window.unlockAndOpen = (tab, standalone = true) => {
-  document.getElementById("lock-screen").classList.add("hidden");
-  document.getElementById("desktop-shell").classList.remove("hidden");
-  openAppWindow(tab, standalone);
-};
-
-window.lockDesktop = () => {
-  document.getElementById("desktop-shell").classList.add("hidden");
-  document.getElementById("lock-screen").classList.remove("hidden");
+// The OS login and session lock use Linux PAM; the browser UI is not a password gate.
+window.lockDesktop = async () => {
+  const result = await api("/api/system/power", "POST", { action: "lock" });
+  if (!result.ok) alert(result.data.error || "Could not lock this session.");
 };
 
 // Multi-Window Standalone App Manager (Draggable + — □ ✕ Controls)
@@ -112,7 +97,7 @@ window.openAppWindow = (tab, standalone = true) => {
   win.style.zIndex = String(++topZ);
 
   const title = APP_TITLES[tab] || "Spectre OS";
-  const url = `/?tab=${encodeURIComponent(tab)}${standalone ? "&standalone=1" : ""}`;
+  const url = tab === "crm" ? "/crm.html" : `/?tab=${encodeURIComponent(tab)}${standalone ? "&standalone=1" : ""}`;
 
   win.innerHTML = `
     <div class="win-titlebar">
@@ -209,9 +194,11 @@ window.toggleLeftRail = () => {
   hideCtxMenu();
 };
 
-window.switchWallpaper = () => {
+window.switchWallpaper = async () => {
   wallIdx = (wallIdx + 1) % wallpapers.length;
   document.body.style.backgroundImage = `url("${wallpapers[wallIdx]}")`;
+  const filename = wallpapers[wallIdx].split("/").pop();
+  await api("/api/system/wallpaper", "POST", { path: `/usr/share/backgrounds/spectre/${filename}` });
   hideCtxMenu();
 };
 

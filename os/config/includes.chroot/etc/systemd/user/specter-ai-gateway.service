@@ -1,13 +1,15 @@
 [Unit]
-Description=Specter AI Local Gateway & Control Center (User Session)
-After=graphical-session.target network-online.target
+Description=Specter local account, CRM, and desktop prototype service
+After=basic.target
 
 [Service]
 Type=simple
+Environment=SPECTER_AI_HOST=127.0.0.1
+Environment=SPECTER_AI_PORT=11435
+WorkingDirectory=/opt/specter/specter-ai
 ExecStart=/usr/bin/python3 /opt/specter/specter-ai/gateway.py
 Restart=on-failure
 RestartSec=3
-Environment=SPECTER_AI_PORT=11435
 
 [Install]
 WantedBy=default.target

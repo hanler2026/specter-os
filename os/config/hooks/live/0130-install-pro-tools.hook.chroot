@@ -1,34 +1,18 @@
 #!/bin/bash
 set -e
 
-echo "[Spectre OS v0.3] Installing lightweight OpenCode CLI & essential mobile/security helpers..."
+echo "[Spectre OS] Installing optional command-line development helpers..."
 
 # Install lightweight CLI helpers only (heavy GUI apps are 1-click in Spectre Store to keep ISO fast!)
 for pkg in \
   libimobiledevice-utils \
   usbmuxd \
-  scrcpy \
   yt-dlp \
   nmap \
   whois \
-  dnsutils; do
+  bind9-dnsutils; do
   apt-get install -y "$pkg" || echo "[Spectre OS] Optional CLI tool skipped: $pkg"
 done
-
-# Install OpenCode CLI binary (fast, lightweight ~128MB — fused as Spectre Studio CLI/Server)
-mkdir -p /tmp/specter-opencode
-if command -v curl >/dev/null 2>&1; then
-  curl -fsSL "https://github.com/anomalyco/opencode/releases/latest/download/opencode-linux-x64.tar.gz" -o /tmp/specter-opencode/opencode.tar.gz || true
-  if [ -f /tmp/specter-opencode/opencode.tar.gz ]; then
-    tar -xzf /tmp/specter-opencode/opencode.tar.gz -C /tmp/specter-opencode || true
-    OPENCODE_BIN="$(find /tmp/specter-opencode -maxdepth 3 -type f -name 'opencode' | head -n 1)"
-    if [ -n "${OPENCODE_BIN}" ]; then
-      cp "${OPENCODE_BIN}" /usr/local/bin/opencode
-      chmod +x /usr/local/bin/opencode
-    fi
-  fi
-fi
-rm -rf /tmp/specter-opencode
 
 chmod +x /opt/specter/specter-studio/bin/specter-studio /opt/specter/specter-studio/scripts/build-rebranded-from-source.sh || true
 ln -sf /opt/specter/specter-studio/bin/specter-studio /usr/local/bin/specter-studio
@@ -37,4 +21,4 @@ mkdir -p /etc/skel/.config/opencode /etc/skel/SpecterApps
 cp /opt/specter/specter-studio/config/opencode.json /etc/skel/.config/opencode/opencode.json || true
 cp /opt/specter/specter-studio/config/AGENTS.md /etc/skel/SpecterApps/AGENTS.md || true
 
-echo "[Spectre OS v0.3] Slim pro tools complete."
+echo "[Spectre OS] Optional command-line helpers complete."

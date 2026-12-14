@@ -30,7 +30,7 @@
       <div id="step-1" class="wizard-step active" style="text-align:center;">
         <img src="/assets/spectre-emblem.png" alt="Spectre OS" class="hero-emblem" />
         <h2>Welcome to Spectre OS</h2>
-        <p class="muted">A fast, fluid Black &amp; Gold Liquid Glass operating system built for developers, traders, and creators. Run native Spectre, Windows, and Android apps with optional built-in AI.</p>
+        <p class="muted">A Debian-based desktop with a Specter design, native Linux applications, and optional AI. Windows app support varies; Android compatibility is experimental and requires a suitable system.</p>
         <div class="wizard-actions" style="justify-content:center;">
           <button class="btn-primary" onclick="goStep(2)">Get Started</button>
         </div>
@@ -74,16 +74,21 @@
         </div>
       </div>
 
-      <!-- STEP 4: ACCOUNT & LOCK PIN -->
+      <!-- STEP 4: SPECTER ID -->
       <div id="step-4" class="wizard-step">
-        <div class="step-badge">Step 4 of 6 — Your Profile &amp; Lock Screen</div>
-        <p class="muted">Create your local profile and optional Lock Screen PIN/password, or link an optional Spectre ID.</p>
+        <div class="step-badge">Step 4 of 6 — Your Spectre ID</div>
+        <p class="muted">Use any email address as your Spectre ID, such as Gmail or Yahoo. This signs you in to Specter Cloud; it does not create an email inbox. You can also continue with an offline local profile.</p>
         <input id="wiz-name" class="glass-input" placeholder="Full Name or Display Name" />
-        <input id="wiz-pin" class="glass-input" type="password" placeholder="Lock Screen PIN or Password (optional)" />
-        <input id="wiz-email" class="glass-input" type="email" placeholder="Spectre ID Email (optional)" />
+        <input id="wiz-email" class="glass-input" type="email" autocomplete="email" placeholder="Email address" />
+        <input id="wiz-password" class="glass-input" type="password" autocomplete="new-password" placeholder="Password (at least 8 characters)" />
+        <div id="wiz-account-status" class="muted small" role="status" aria-live="polite"></div>
         <div class="wizard-actions">
           <button class="btn-secondary" onclick="goStep(3)">Back</button>
-          <button class="btn-primary" onclick="saveProfileStep()">Next</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-secondary" onclick="saveProfileStep('offline')">Continue offline</button>
+            <button class="btn-secondary" onclick="saveProfileStep('signin')">Sign in</button>
+            <button class="btn-primary" onclick="saveProfileStep('signup')">Create Spectre ID</button>
+          </div>
         </div>
       </div>
 
@@ -162,18 +167,30 @@
         list.appendChild(row);
       });
     }
-    async function saveProfileStep() {
-      await api("/api/account/profile", "POST", {
-        display_name: document.getElementById("wiz-name").value.trim() || "Spectre User",
-        lock_pin: document.getElementById("wiz-pin").value.trim(),
-        email: document.getElementById("wiz-email").value.trim(),
-        mark_setup_complete: false
-      });
+    async function saveProfileStep(action) {
+      const status = document.getElementById("wiz-account-status");
+      const display_name = document.getElementById("wiz-name").value.trim() || "Spectre User";
+      if (action === "offline") {
+        const res = await api("/api/account/profile", "POST", { display_name, account_type: "local", mark_setup_complete: false });
+        if (!res.ok || !res.data.ok) { status.textContent = res.data.error || "Could not save the local profile."; return; }
+        goStep(5);
+        return;
+      }
+      const email = document.getElementById("wiz-email").value.trim();
+      const password = document.getElementById("wiz-password").value;
+      if (!email || password.length < 8) {
+        status.textContent = "Enter an email address and a password of at least 8 characters.";
+        return;
+      }
+      status.textContent = action === "signup" ? "Creating your Spectre ID..." : "Signing in...";
+      const res = await api("/api/account/auth", "POST", { action, email, password, display_name });
+      document.getElementById("wiz-password").value = "";
+      if (!res.ok || !res.data.ok) { status.textContent = res.data.error || "Could not sign in to Specter Cloud."; return; }
       goStep(5);
     }
     async function pickWall(path) {
-      await api("/api/system/wallpaper", "POST", { path });
-      document.getElementById("wiz-wall-msg").textContent = "Wallpaper applied.";
+      const res = await api("/api/system/wallpaper", "POST", { path });
+      document.getElementById("wiz-wall-msg").textContent = res.ok ? "Wallpaper saved for your desktop." : (res.data.error || "Could not save wallpaper.");
     }
     async function finishSetup(mode) {
       await api("/api/config", "POST", { mode, enabled: mode !== "off" });

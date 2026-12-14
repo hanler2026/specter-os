@@ -267,20 +267,21 @@ function renderStatus() {
     provContainer.appendChild(row);
   });
 
-  // Universal Apps Bridge
+  // Runtime availability, not a promise that every app in a family will run.
   const b = state.bridge || {};
   const bridgeGrid = document.getElementById("bridge-grid");
   const items = [
-    { title: "Android Apps (.apk)", ok: b.android_waydroid?.available, desc: "Passwordless Waydroid container on Wayland (e.g., WhatsApp)." },
-    { title: "Windows Apps (.exe / .msi)", ok: b.windows_wine?.available, desc: "Full Wine32 + Wine64 compatibility layer." },
-    { title: "Linux Native & Flatpak", ok: b.linux_native?.available, desc: "Native APT, Flatpak (Flathub), and AppImage." },
-    { title: "Apple & Web Apps (PWA)", ok: b.apple_compat?.pwa_browser, desc: "Standalone dock web apps + optional Darling." },
+    { title: "Android apps (.apk)", ok: b.android_waydroid?.available, status: b.android_waydroid?.available ? "RUNTIME INSTALLED" : "NOT INSTALLED", desc: "Waydroid is experimental. It needs Wayland, kernel Binder support, and an APK built for the host architecture." },
+    { title: "Windows apps (.exe / .msi)", ok: b.windows_wine?.available, status: b.windows_wine?.available ? "WINE INSTALLED" : "NOT INSTALLED", desc: "Wine compatibility varies by application; some apps need extra setup and some will not work." },
+    { title: "Linux apps", ok: b.linux_native?.available, status: "NATIVE", desc: "Debian packages are the primary app format. Flatpak and AppImage availability depends on the installed tools." },
+    { title: "macOS apps (Darling)", ok: b.macos_darling?.darling, status: b.macos_darling?.darling ? "EXPERIMENTAL" : "NOT INSTALLED", desc: "Darling support is experimental and varies by app. iOS apps are not supported." },
+    { title: "Web apps (PWA)", ok: b.web_apps?.available, status: b.web_apps?.available ? "BROWSER AVAILABLE" : "NOT DETECTED", desc: "PWAs are web applications. They are not macOS or iOS apps." },
   ];
   bridgeGrid.innerHTML = items
     .map(
       (it) => `
       <div class="glass-inner card">
-        <div class="card-top"><h4>${it.title}</h4><span class="pill ${it.ok ? "pill-on" : "pill-off"}">${it.ok ? "READY" : "SPECTER OS"}</span></div>
+        <div class="card-top"><h4>${it.title}</h4><span class="pill ${it.ok ? "pill-on" : "pill-off"}">${it.status}</span></div>
         <p class="muted small">${it.desc}</p>
       </div>`
     )
@@ -313,6 +314,13 @@ async function refresh() {
     state = res.data;
     renderStatus();
   }
+  const session = await api("/api/account/session");
+  const sessionEl = document.getElementById("acc-session-state");
+  if (sessionEl) {
+    sessionEl.textContent = session.data.authenticated
+      ? `Signed in as ${session.data.user.email || session.data.display_name}. Cloud data is available on this device.`
+      : "Not signed in. Local profile and offline desktop remain available.";
+  }
 }
 
 // Event bindings
@@ -327,7 +335,6 @@ document.querySelectorAll(".nav-btn").forEach((btn) => {
     if (btn.dataset.tab === "gallery") loadGallery();
     if (btn.dataset.tab === "store") { loadStore(); loadDownloads(); }
     if (btn.dataset.tab === "explorer") loadExplorer("");
-    if (btn.dataset.tab === "nearby") loadNearby();
     if (btn.dataset.tab === "aura") loadAura();
     if (btn.dataset.tab === "phonelink") loadPhoneLink();
   };
@@ -463,20 +470,6 @@ window.deleteExpItem = async (p) => {
   await api("/api/explorer/delete", "POST", { path: p });
   loadExplorer(currentExpPath);
 };
-
-async function loadNearby() {
-  const res = await api("/api/nearby/peers");
-  if (!res.ok) return;
-  document.getElementById("nearby-self").textContent = `This PC: ${res.data.host} (${res.data.local_ip}:11435) — Use this IP in Spectre Mobile Companion.`;
-  const grid = document.getElementById("nearby-peers");
-  const peers = res.data.peers || [];
-  grid.innerHTML = peers.length
-    ? peers.map((p) => `<div class="glass-inner card"><div class="card-top"><h4>${p.name}</h4><span class="tag">${p.ip}</span></div><button class="btn-secondary" onclick="document.getElementById('nb-ip').value='${p.ip}'">Select Peer</button></div>`).join("")
-    : `<div class="glass-inner card"><p class="muted small">No other Spectre OS PCs detected on this Wi-Fi/Hotspot yet. You can still enter a peer IP directly below.</p></div>`;
-  document.getElementById("nb-msgs").innerHTML = (res.data.messages || [])
-    .map((m) => `<div class="muted small"><strong>${m.from}</strong> [${m.ts}]: ${m.text}</div>`)
-    .join("");
-}
 
 let activeStudioSlug = "";
 let activeStudioFile = "";
@@ -825,26 +818,6 @@ document.getElementById("exp-mkdir-btn").onclick = async () => {
   loadExplorer(currentExpPath);
 };
 
-document.getElementById("nearby-refresh-btn").onclick = () => loadNearby();
-document.getElementById("nb-send-msg").onclick = async () => {
-  const ip = document.getElementById("nb-ip").value.trim();
-  const text = document.getElementById("nb-text").value.trim();
-  if (!ip || !text) return;
-  const res = await api("/api/nearby/send-msg", "POST", { ip, text });
-  document.getElementById("nb-status").textContent = res.ok ? "Message delivered offline over LAN." : (res.data.error || "Failed");
-  document.getElementById("nb-text").value = "";
-  loadNearby();
-};
-
-document.getElementById("nb-send-file").onclick = async () => {
-  const ip = document.getElementById("nb-ip").value.trim();
-  const path = document.getElementById("nb-file-path").value.trim();
-  if (!ip || !path) return;
-  document.getElementById("nb-status").textContent = "Transferring file directly over LAN...";
-  const res = await api("/api/nearby/send-file", "POST", { ip, path });
-  document.getElementById("nb-status").textContent = res.ok ? `Sent! Saved on peer at ${res.data.saved_to}` : (res.data.error || "Transfer failed");
-};
-
 document.querySelectorAll("#aura-mode-btns button").forEach((b) => {
   b.onclick = async () => {
     await api("/api/aura/settings", "POST", { mode: b.dataset.amode });
@@ -908,12 +881,10 @@ document.getElementById("aura-voice-btn").onclick = () => {
 
 document.getElementById("acc-save-btn").onclick = async () => {
   const display_name = document.getElementById("acc-name").value.trim();
-  const lock_pin = document.getElementById("acc-pin").value.trim();
-  const res = await api("/api/account/profile", "POST", { display_name, lock_pin });
+  const res = await api("/api/account/profile", "POST", { display_name });
   document.getElementById("acc-status").textContent = res.ok
-    ? `Profile saved! ${res.data.pin_note || ""}`
+    ? "Profile saved. Change your device password in Linux Settings or the Terminal."
     : "Failed to save profile.";
-  document.getElementById("acc-pin").value = "";
   await refresh();
 };
 
@@ -921,9 +892,10 @@ document.getElementById("acc-signin-btn").onclick = async () => {
   const email = document.getElementById("acc-email").value.trim();
   const password = document.getElementById("acc-pass").value;
   const res = await api("/api/account/auth", "POST", { action: "signin", email, password });
-  document.getElementById("acc-status").textContent = res.ok
+  document.getElementById("acc-status").textContent = res.ok && res.data.ok
     ? res.data.message || "Signed in to Specter ID!"
     : `Sign-in error: ${res.data.error || "Check credentials"}`;
+  document.getElementById("acc-pass").value = "";
   await refresh();
 };
 
@@ -932,9 +904,16 @@ document.getElementById("acc-signup-btn").onclick = async () => {
   const password = document.getElementById("acc-pass").value;
   const display_name = document.getElementById("acc-name").value.trim();
   const res = await api("/api/account/auth", "POST", { action: "signup", email, password, display_name });
-  document.getElementById("acc-status").textContent = res.ok
+  document.getElementById("acc-status").textContent = res.ok && res.data.ok
     ? res.data.message || "Specter ID created!"
     : `Sign-up error: ${res.data.error || "Could not create account"}`;
+  document.getElementById("acc-pass").value = "";
+  await refresh();
+};
+
+document.getElementById("acc-logout-btn").onclick = async () => {
+  const res = await api("/api/account/logout", "POST", {});
+  document.getElementById("acc-status").textContent = res.data.message || res.data.error || "Signed out.";
   await refresh();
 };
 

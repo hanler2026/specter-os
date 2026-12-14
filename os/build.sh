@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Specter OS Bootable ISO Builder (Debian live-build)
-# Produces a hybrid UEFI + BIOS bootable live & installable ISO.
+# Produces a hybrid UEFI + BIOS live ISO prototype. Installation is not yet validated.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OS_DIR="${ROOT_DIR}/os"
@@ -11,13 +11,26 @@ VERSION="$(cat "${ROOT_DIR}/VERSION" | tr -d '[:space:]')"
 SUITE="${SPECTER_SUITE:-trixie}"
 ISO_NAME="specter-os-${VERSION}-amd64.iso"
 
+if [ "${SUITE}" != "trixie" ]; then
+  echo "Error: this prototype is configured and reviewed only for Debian Trixie." >&2
+  exit 2
+fi
+
 if [ "$(id -u)" -ne 0 ]; then
   echo "Error: os/build.sh must be run as root (use: sudo ./os/build.sh)" >&2
   exit 1
 fi
 
-if ! command -v lb >/dev/null 2>&1; then
-  echo "Error: 'live-build' (lb) is not installed. Run: sudo apt-get install -y live-build debootstrap squashfs-tools xorriso" >&2
+for required_command in lb debootstrap mksquashfs xorriso mkfs.vfat; do
+  if ! command -v "${required_command}" >/dev/null 2>&1; then
+    echo "Error: required build tool '${required_command}' is missing." >&2
+    echo "Install the live-build prerequisites listed in README.md and retry." >&2
+    exit 1
+  fi
+done
+
+if [ ! -e /usr/share/syslinux/isolinux.bin ] && ! dpkg-query -W -f='${Status}' isolinux 2>/dev/null | grep -q 'install ok installed'; then
+  echo "Error: isolinux/syslinux boot files are missing. Install the live-build prerequisites listed in README.md." >&2
   exit 1
 fi
 
@@ -29,16 +42,13 @@ echo "============================================================"
 OPT_SPECTER="${OS_DIR}/config/includes.chroot/opt/specter"
 rm -rf "${OPT_SPECTER}"
 mkdir -p "${OPT_SPECTER}"
+mkdir -p "${OS_DIR}/config/includes.chroot/etc/specter"
+install -m 0644 "${ROOT_DIR}/VERSION" "${OS_DIR}/config/includes.chroot/etc/specter/version"
 cp -r "${ROOT_DIR}/specter-ai" "${OPT_SPECTER}/specter-ai"
 cp -r "${ROOT_DIR}/specter-bridge" "${OPT_SPECTER}/specter-bridge"
 cp -r "${ROOT_DIR}/specter-ui" "${OPT_SPECTER}/specter-ui"
 cp -r "${ROOT_DIR}/specter-studio" "${OPT_SPECTER}/specter-studio"
 cp -r "${ROOT_DIR}/wall-street-edge" "${OPT_SPECTER}/wall-street-edge"
-if [ -f "${ROOT_DIR}/specter-mobile/spectre-mobile.apk" ]; then
-  mkdir -p "${OPT_SPECTER}/downloads"
-  cp "${ROOT_DIR}/specter-mobile/spectre-mobile.apk" "${OPT_SPECTER}/downloads/spectre-mobile.apk"
-fi
-
 # Ensure hook scripts have executable permissions and LF line endings
 chmod +x "${OS_DIR}"/config/hooks/live/*.hook.chroot
 sed -i 's/\r$//' "${OS_DIR}"/config/hooks/live/*.hook.chroot
@@ -52,15 +62,15 @@ lb config \
   --distribution "${SUITE}" \
   --architectures amd64 \
   --archive-areas "main contrib non-free non-free-firmware" \
-  --mirror-bootstrap "http://deb.debian.org/debian/" \
-  --mirror-chroot "http://deb.debian.org/debian/" \
-  --mirror-binary "http://deb.debian.org/debian/" \
-  --mirror-chroot-security "http://security.debian.org/debian-security/" \
-  --mirror-binary-security "http://security.debian.org/debian-security/" \
+  --mirror-bootstrap "https://deb.debian.org/debian/" \
+  --mirror-chroot "https://deb.debian.org/debian/" \
+  --mirror-binary "https://deb.debian.org/debian/" \
+  --mirror-chroot-security "https://security.debian.org/debian-security/" \
+  --mirror-binary-security "https://security.debian.org/debian-security/" \
   --debian-installer none \
   --binary-images iso-hybrid \
   --bootloaders "grub-efi,syslinux" \
-  --bootappend-live "boot=live components quiet splash username=specter user-fullname=Specter_User hostname=specter-os persistence" \
+  --bootappend-live "boot=live components quiet splash noautologin username=specter user-fullname=Specter_User hostname=specter-os persistence" \
   --iso-application "Specter OS ${VERSION}" \
   --iso-volume "SPECTER_OS" \
   --apt-recommends true \
@@ -78,7 +88,7 @@ if [ -z "${BUILT_ISO}" ]; then
 fi
 
 mv -f "${BUILT_ISO}" "${DIST_DIR}/${ISO_NAME}"
-sha256sum "${DIST_DIR}/${ISO_NAME}" > "${DIST_DIR}/${ISO_NAME}.sha256"
+(cd "${DIST_DIR}" && sha256sum "${ISO_NAME}" > "${ISO_NAME}.sha256")
 
 echo "============================================================"
 echo " SUCCESS! Bootable Specter OS ISO ready:"

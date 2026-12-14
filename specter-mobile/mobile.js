@@ -10,11 +10,10 @@ function base() {
 }
 
 async function req(path, method = "GET", body = null) {
-  const opts = { method, headers: { "Content-Type": "application/json" } };
-  if (body !== null) opts.body = JSON.stringify(body);
-  const res = await fetch(`${base()}${path}`, opts);
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, data };
+  return {
+    ok: false,
+    data: { error: "Remote control is disabled until authenticated device pairing is implemented." },
+  };
 }
 
 window.openTab = (name, btn) => {
@@ -44,7 +43,7 @@ window.connectPC = async () => {
     if (d.audio?.volume_pct != null) document.getElementById("mob-vol").value = d.audio.volume_pct;
   } catch {
     lbl.textContent = "Disconnected";
-    tel.textContent = "Could not reach PC. Ensure phone and Spectre PC are on the same Wi-Fi/Hotspot.";
+    tel.textContent = "Remote pairing is not implemented in this prototype.";
   }
 };
 

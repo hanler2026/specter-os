@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Read-only diagnostics for the Specter OS live preview.
+
+show_if_available() {
+  command -v "$1" >/dev/null 2>&1 || {
+    printf '%s is not installed in this image.\n' "$1"
+    return 0
+  }
+  "$@" || true
+}
+
+while true; do
+  clear
+  printf '%s\n' \
+    '==================================================' \
+    '  SPECTER OS — LIVE PREVIEW DIAGNOSTICS' \
+    '==================================================' \
+    '1) Network devices and connection state' \
+    '2) Audio devices and session state' \
+    '3) Failed system services' \
+    '4) Specter local gateway status' \
+    '5) Recent boot errors' \
+    '6) Exit'
+  read -rp 'Select option [1-6]: ' choice || exit 0
+
+  case "$choice" in
+    1) show_if_available nmcli general status; show_if_available nmcli device status ;;
+    2) show_if_available wpctl status ;;
+    3) show_if_available systemctl --failed --no-pager ;;
+    4)
+      show_if_available systemctl --user status --no-pager specter-ai-gateway.service
+      if command -v curl >/dev/null 2>&1; then
+        curl -fsS http://127.0.0.1:11435/api/health || printf '\nThe local gateway is not responding.\n'
+      fi
+      ;;
+    5) show_if_available journalctl -b -p err --no-pager -n 80 ;;
+    6) exit 0 ;;
+    *) printf 'Choose a number from 1 to 6.\n' ;;
+  esac
+
+  printf '\nPress Enter to return to the menu.'
+  read -r _ || exit 0
+done

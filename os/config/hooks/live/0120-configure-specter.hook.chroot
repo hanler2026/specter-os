@@ -1,92 +1,111 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-echo "[Specter OS] Configuring Spectre OS v0.3 (labwc Wayland Shell, Plymouth, Auto-login, Dual-Boot)..."
+VERSION="$(tr -d '[:space:]' </etc/specter/version)"
+echo "[Specter OS] Configuring ${VERSION} desktop, login, and branding..."
 
-# Configure Spectre OS Black & Gold Plymouth Boot Splash
-cp /usr/share/backgrounds/spectre/spectre-boot-splash.jpg /usr/share/plymouth/themes/spectre/spectre-boot-splash.jpg || true
+# Brand the boot splash and system release from the repository's canonical version.
 if command -v plymouth-set-default-theme >/dev/null 2>&1; then
   plymouth-set-default-theme spectre || true
 fi
+if [ -L /etc/os-release ]; then
+  rm /etc/os-release
+fi
+cp /usr/lib/os-release /etc/os-release
+set_os_release_field() {
+  key="$1"
+  value="$2"
+  if grep -q "^$key=" /etc/os-release; then
+    sed -i "s|^$key=.*|$key="$value"|" /etc/os-release
+  else
+    printf '%s="%s"\n' "$key" "$value" >> /etc/os-release
+  fi
+}
+set_os_release_field PRETTY_NAME "Specter OS ${VERSION} — Limitless by Design"
+set_os_release_field NAME "Specter OS"
+set_os_release_field VERSION_ID "${VERSION}"
+set_os_release_field VERSION "${VERSION} (Debian-based Developer Edition)"
+set_os_release_field ID "specter"
+set_os_release_field ID_LIKE "debian"
+set_os_release_field HOME_URL "https://github.com/hanler2026/specter-os"
 
-# Enable automatic TTY1 login into labwc -> Spectre Desktop Shell (no Linux login prompt!)
-mkdir -p /etc/systemd/system/getty@tty1.service.d
-cat <<'EOF' > /etc/systemd/system/getty@tty1.service.d/autologin.conf
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin specter --noclear %I $TERM
+# LightDM authenticates the local Linux account before starting native Plasma Wayland.
+mkdir -p /etc/lightdm/lightdm.conf.d /etc/lightdm/lightdm-gtk-greeter.conf.d
+cat > /etc/lightdm/lightdm.conf.d/60-specter.conf <<'EOF'
+[Seat:*]
+greeter-session=lightdm-gtk-greeter
+user-session=specter
+allow-guest=false
+autologin-user=
 EOF
+cat > /etc/lightdm/lightdm-gtk-greeter.conf.d/60-specter.conf <<'EOF'
+[greeter]
+background=/usr/share/backgrounds/spectre/spectre-mountain-gold.jpg
+logo=/usr/share/pixmaps/spectre/spectre-emblem.png
+user-background=false
+hide-user-image=false
+show-manual-login=true
+indicators=~clock;~power;~session;~language;
+EOF
+mkdir -p /usr/share/wayland-sessions
+chmod +x /usr/local/bin/specter-session
+systemctl enable lightdm.service || true
+if [ -e /lib/systemd/system/lightdm.service ]; then
+  ln -sfn /lib/systemd/system/lightdm.service /etc/systemd/system/display-manager.service
+fi
 
-# Make labwc autostart & CLI tools executable
-chmod +x /etc/skel/.config/labwc/autostart /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-session-init /usr/local/bin/spectre-recovery /usr/local/bin/spectre-dev
-ln -sf /opt/specter/specter-ai/cli.py /usr/local/bin/specter-ai
-ln -sf /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-app
-
-# Secure sudoers permissions so passwordless Waydroid/Wi-Fi/Power works cleanly
+# Install and validate the narrow sudo policy file (it intentionally has no NOPASSWD grants).
 chmod 0440 /etc/sudoers.d/99-specter-nopasswd || true
 visudo -cf /etc/sudoers.d/99-specter-nopasswd || rm -f /etc/sudoers.d/99-specter-nopasswd
 
-# Brand /etc/os-release cleanly as Spectre OS 0.3
-cat <<'EOF' > /etc/os-release
-PRETTY_NAME="Spectre OS 0.3 — Limitless by Design"
-NAME="Spectre OS"
-VERSION_ID="0.3"
-VERSION="0.3 (Custom Shell Edition)"
-ID=specter
-ID_LIKE=debian
-HOME_URL="https://github.com/hanler2026/specter-os"
-EOF
-
-# Install Specter Bridge desktop MIME handler (.apk, .exe, .msi)
+# Install Specter command-line entry points and native desktop applications.
+chmod +x /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py \
+  /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-session \
+  /usr/local/bin/specter-diagnostics /usr/local/bin/spectre-dev \
+  /opt/specter/specter-ui/native/welcome.py \
+  /opt/specter/specter-ui/native/hub.py
+ln -sf /opt/specter/specter-ai/cli.py /usr/local/bin/specter-ai
+ln -sf /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-app
+ln -sf /opt/specter/specter-ui/native/welcome.py /usr/local/bin/specter-welcome
+ln -sf /opt/specter/specter-ui/native/hub.py /usr/local/bin/specter-hub
 cp /opt/specter/specter-bridge/specter-bridge.desktop /usr/share/applications/specter-bridge.desktop
-update-desktop-database /usr/share/applications || true
-
-# Enable Specter AI Gateway as a USER graphical-session systemd service
-# (gives real access to PipeWire audio, Wayland, gsettings trackpad, ~/Pictures, ~/SpecterApps, and Wine/MT5!)
-rm -f /etc/systemd/system/specter-ai-gateway.service
-mkdir -p /etc/systemd/user/default.target.wants
-ln -sf /etc/systemd/user/specter-ai-gateway.service /etc/systemd/user/default.target.wants/specter-ai-gateway.service
-
-# Add Flathub for Linux apps (including Bottles, VS Code, etc.)
-if command -v flatpak >/dev/null 2>&1; then
-  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
-fi
-
-# Enable dual-boot detection (Windows side-by-side) in GRUB
-mkdir -p /etc/default/grub.d
-cat <<'EOF' > /etc/default/grub.d/99-specter-dualboot.cfg
-GRUB_DISABLE_OS_PROBER=false
-GRUB_DISTRIBUTOR="Specter OS"
-EOF
-
-# Set Calamares branding to Spectre OS & ensure dock launcher uses official Spectre emblem
-if [ -f /etc/calamares/settings.conf ]; then
-  sed -i 's/^branding:.*/branding: specter/' /etc/calamares/settings.conf || true
-fi
-cat <<'EOF' > /usr/share/applications/calamares.desktop
+cat > /usr/share/applications/specter-hub.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Install Spectre OS
-Comment=Install Spectre OS standalone or dual-boot alongside Windows
-Exec=pkexec calamares
+Name=Specter Hub
+Comment=Open the Specter desktop tools prototype
+Exec=/usr/local/bin/specter-hub
+Icon=/usr/share/pixmaps/spectre/spectre-emblem.png
+Terminal=false
+Categories=Utility;
+EOF
+cat > /usr/share/applications/specter-welcome.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Specter Welcome and Account
+Comment=Manage the local Specter profile and Specter ID
+Exec=/usr/local/bin/specter-welcome --accounts
 Icon=/usr/share/pixmaps/spectre/spectre-emblem.png
 Terminal=false
 Categories=System;
 EOF
+update-desktop-database /usr/share/applications || true
 
-# Brand /etc/os-release cleanly as Specter OS 0.2
-cat <<'EOF' > /etc/os-release
-PRETTY_NAME="Specter OS 0.2 (Developer & Student Edition)"
-NAME="Specter OS"
-VERSION_ID="0.2"
-VERSION="0.2 (Developer Edition)"
-ID=specter
-ID_LIKE=debian
-HOME_URL="https://github.com/hanler2026/specter-os"
+# Enable the unprivileged local gateway for each user manager without contacting
+# a running systemd instance inside the image chroot.
+mkdir -p /etc/systemd/user/default.target.wants
+ln -sfn ../specter-ai-gateway.service /etc/systemd/user/default.target.wants/specter-ai-gateway.service
+
+# Add Flathub for user-scoped applications and allow GRUB to find other installed systems.
+if command -v flatpak >/dev/null 2>&1; then
+  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+fi
+mkdir -p /etc/default/grub.d
+cat > /etc/default/grub.d/99-specter-dualboot.cfg <<'EOF'
+GRUB_DISABLE_OS_PROBER=false
+GRUB_DISTRIBUTOR="Specter OS"
 EOF
 
-# Compile GNOME Liquid Glass dconf database
-dconf update || true
-
-echo "[Specter OS] Chroot configuration complete."
+echo "[Specter OS] ${VERSION} configuration complete."

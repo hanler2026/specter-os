@@ -14,42 +14,8 @@
     <div class="boot-caption">Starting Spectre OS...</div>
   </div>
 
-  <!-- ==================== LOCK SCREEN ==================== -->
-  <div id="lock-screen" class="lock-screen">
-    <div class="lock-top-status">
-      <span id="lock-wifi">Wi-Fi</span>
-      <span id="lock-bat">100%</span>
-    </div>
-    <div class="lock-center">
-      <img src="/assets/spectre-emblem.png" alt="Spectre OS" class="lock-emblem" />
-      <div class="lock-brand">SPECTRE <span>OS</span></div>
-      <div class="lock-tagline">LIMITLESS BY DESIGN</div>
-      <div id="lock-clock" class="lock-clock">12:00</div>
-      <div id="lock-date" class="lock-date">Saturday, Dec 12, 2026</div>
-
-      <div class="lock-user-card">
-        <div class="lock-avatar">
-          <img src="/assets/spectre-emblem.png" alt="Profile" />
-        </div>
-        <div id="lock-username" class="lock-username">Spectre User</div>
-        <form id="lock-form" class="lock-input-row">
-          <input id="lock-pin" type="password" placeholder="Enter PIN or press Enter to unlock" autocomplete="off" />
-          <button type="submit" class="lock-go-btn" title="Unlock">&#8594;</button>
-        </form>
-        <div id="lock-msg" class="lock-msg"></div>
-      </div>
-
-      <div class="lock-bottom-actions">
-        <button onclick="unlockAndOpen('network', true)">Wi-Fi</button>
-        <button onclick="doPower('sleep')">Sleep</button>
-        <button onclick="doPower('restart')">Restart</button>
-        <button onclick="doPower('shutdown')">Power Off</button>
-      </div>
-    </div>
-  </div>
-
   <!-- ==================== DESKTOP SHELL ==================== -->
-  <div id="desktop-shell" class="desktop-shell hidden">
+  <div id="desktop-shell" class="desktop-shell">
     <!-- Top Hover Sensor for Auto-Hide Top Bar -->
     <div id="top-hover-zone" class="top-hover-zone"></div>
 
@@ -66,6 +32,7 @@
           <button onclick="openAppWindow('apps', true)">Apps</button>
           <button onclick="openAppWindow('aura', true)">AURA</button>
           <button onclick="openAppWindow('store', true)">Store</button>
+          <button onclick="openAppWindow('crm', true)">CRM</button>
         </nav>
       </div>
 
@@ -92,6 +59,7 @@
         <button onclick="openAppWindow('store', true)"><span>Store</span></button>
         <button onclick="openAppWindow('apps', true)"><span>Android</span></button>
         <button onclick="openAppWindow('apps', true)"><span>Windows</span></button>
+        <button onclick="openAppWindow('crm', true)"><span>CRM</span></button>
         <button onclick="openAppWindow('trading', true)"><span>Trading</span></button>
         <button onclick="openAppWindow('phonelink', true)"><span>Phone</span></button>
       </aside>
@@ -125,7 +93,6 @@
           <div class="qa-grid">
             <button onclick="openAppWindow('studio', true)">Spectre Studio</button>
             <button onclick="openAppWindow('trading', true)">Wall Street Edge</button>
-            <button onclick="openAppWindow('nearby', true)">Spectre Drop</button>
             <button onclick="launchNative('installer')">Install OS</button>
           </div>
         </div>
@@ -146,6 +113,10 @@
         <button class="dock-item" onclick="openAppWindow('store', true)" title="Spectre Store">
           <img src="/assets/spectre-store.jpg" alt="Store" />
           <span>Store</span>
+        </button>
+        <button class="dock-item" onclick="openAppWindow('crm', true)" title="Spectre CRM">
+          <div class="dock-glyph">CRM</div>
+          <span>CRM</span>
         </button>
         <button class="dock-item" onclick="openAppWindow('trading', true)" title="Wall Street Edge">
           <img src="/assets/wall-street-edge.jpg" alt="Trading" />

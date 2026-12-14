@@ -5,6 +5,8 @@ os/.build/
 os/cache/
 os/chroot/
 os/binary/
+os/config/includes.chroot/etc/specter/version
+os/config/includes.chroot/opt/specter/
 *.iso
 *.img
 *.squashfs

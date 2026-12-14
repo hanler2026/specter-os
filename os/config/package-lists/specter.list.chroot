@@ -1,27 +1,31 @@
-# Spectre OS v0.3 — Ultra-Fast Custom Wayland Spectre Shell (Zero GNOME!)
-# Modern Debian Trixie (Linux 6.12+ Kernel) for full modern laptop Wi-Fi & Bluetooth support
+# Specter OS Trixie live preview. KDE Plasma Wayland is temporary; the target is Specter's own shell.
 
-# Core Live Boot, Installer (Dual-Boot + Full Disk), & Networking
+# Live boot, local login, boot menu, and networking
 live-boot
 live-config
 live-config-systemd
-calamares
-calamares-settings-debian
 os-prober
 efibootmgr
 grub-efi-amd64-bin
 grub-pc-bin
+lightdm
+lightdm-gtk-greeter
+xorg
 network-manager
 wpasupplicant
 rfkill
 bluez
+blueman
 pipewire-audio
 pipewire-pulse
 wireplumber
 sudo
 polkitd
+pkexec
+lxqt-policykit
+dbus-x11
 
-# Full Modern Laptop Wi-Fi, Bluetooth, Audio & GPU Firmware (Intel AX/BE, Realtek, MediaTek, Atheros, Broadcom)
+# Common wireless, Bluetooth, audio, and graphics firmware packages
 firmware-linux
 firmware-linux-free
 firmware-linux-nonfree
@@ -32,31 +36,41 @@ firmware-atheros
 firmware-brcm80211
 firmware-misc-nonfree
 firmware-sof-signed
+bluez-firmware
 
-# Ultra-Lightweight Wayland Compositor (labwc ~20MB RAM — ZERO GNOME!) + Spectre Shell Runtime
-labwc
+# Temporary native desktop baseline and Specter GTK prototypes
+kde-plasma-desktop
+systemsettings
+dolphin
+konsole
+plasma-discover
+plasma-nm
+plasma-pa
+plasma-systemmonitor
+bluedevil
+kwin-wayland
 xwayland
-seatd
-foot
-thunar
+dbus-user-session
+qtwayland5
+python3-gi
+gir1.2-gtk-3.0
 vlc
 chromium
+pavucontrol
 fonts-inter
 fonts-jetbrains-mono
 plymouth
 plymouth-themes
-wl-clipboard
-wtype
 libnotify-bin
 espeak-ng
 
-# Universal App Compatibility (Windows Wine64 + Wine32 via hook, Linux Flatpak, Android Waydroid via hook)
+# Optional app runtimes (compatibility is app-specific; Waydroid is evaluated post-install)
 wine
 wine64
 flatpak
 fuse3
 
-# Core Developer & Trading Runtime (Fast & Lean — Heavy IDEs/Apps 1-Click in Spectre Store)
+# Developer tools and optional command-line integrations
 git
 python3
 python3-pip

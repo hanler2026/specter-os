@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Specter OS
+Comment=Specter desktop session
+Exec=/usr/local/bin/specter-session
+TryExec=/usr/bin/startplasma-wayland
+Type=Application
+DesktopNames=KDE;Specter;

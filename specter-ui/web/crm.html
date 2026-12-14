@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spectre CRM</title>
+  <link rel="stylesheet" href="/crm.css" />
+</head>
+<body>
+  <div class="crm-shell">
+    <aside class="crm-sidebar">
+      <a class="brand" href="/desktop.html">
+        <img src="/assets/spectre-emblem.png" alt="" />
+        <span><strong>SPECTRE</strong><small>Customer workspace</small></span>
+      </a>
+      <nav id="crm-nav" aria-label="CRM navigation">
+        <button class="active" data-view="overview">Overview</button>
+        <button data-view="accounts">Accounts</button>
+        <button data-view="contacts">Contacts</button>
+        <button data-view="deals">Deals</button>
+        <button data-view="tasks">Tasks</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <a href="/?tab=accounts">Spectre ID settings</a>
+        <a href="/desktop.html">Back to desktop</a>
+      </div>
+    </aside>
+
+    <main class="crm-main">
+      <header class="crm-topbar">
+        <div>
+          <p class="eyebrow">CUSTOMER RELATIONSHIP MANAGEMENT</p>
+          <h1 id="view-title">Overview</h1>
+        </div>
+        <div class="top-actions">
+          <input id="crm-search" type="search" placeholder="Search this workspace" aria-label="Search records" />
+          <span id="crm-user" class="user-chip">Loading account…</span>
+        </div>
+      </header>
+
+      <section id="connection-message" class="notice hidden" role="status" aria-live="polite"></section>
+      <section id="overview-view" class="crm-view">
+        <div class="welcome-row">
+          <div><h2>Good to see you.</h2><p>Keep customer details, active opportunities, and follow ups in one place.</p></div>
+          <button class="primary" data-create="contacts">Add contact</button>
+        </div>
+        <div class="stat-grid">
+          <article class="stat-card"><span>ACCOUNTS</span><strong id="stat-accounts">—</strong><small>Organizations</small></article>
+          <article class="stat-card"><span>CONTACTS</span><strong id="stat-contacts">—</strong><small>People</small></article>
+          <article class="stat-card"><span>OPEN PIPELINE</span><strong id="stat-pipeline">—</strong><small>Won and lost deals excluded</small></article>
+          <article class="stat-card"><span>OPEN TASKS</span><strong id="stat-tasks">—</strong><small>Follow ups to complete</small></article>
+        </div>
+        <div class="section-heading"><div><h2>Recent deals</h2><p>Track progress through your pipeline.</p></div><button class="quiet" data-view-jump="deals">View deals</button></div>
+        <div id="overview-deals" class="record-list"></div>
+        <div class="section-heading"><div><h2>Next tasks</h2><p>Work that needs your attention.</p></div><button class="quiet" data-view-jump="tasks">View tasks</button></div>
+        <div id="overview-tasks" class="record-list"></div>
+      </section>
+
+      <section id="accounts-view" class="crm-view hidden">
+        <div class="section-heading"><div><h2>Accounts</h2><p>Organizations and customer companies.</p></div><button class="primary" data-create="accounts">New account</button></div>
+        <div id="accounts-list" class="record-list"></div>
+      </section>
+      <section id="contacts-view" class="crm-view hidden">
+        <div class="section-heading"><div><h2>Contacts</h2><p>People connected to your customer accounts.</p></div><button class="primary" data-create="contacts">New contact</button></div>
+        <div id="contacts-list" class="record-list"></div>
+      </section>
+      <section id="deals-view" class="crm-view hidden">
+        <div class="section-heading"><div><h2>Deals</h2><p>Follow opportunities from first conversation to close.</p></div><button class="primary" data-create="deals">New deal</button></div>
+        <div id="deals-list" class="record-list"></div>
+      </section>
+      <section id="tasks-view" class="crm-view hidden">
+        <div class="section-heading"><div><h2>Tasks</h2><p>Plan calls, meetings, and follow ups.</p></div><button class="primary" data-create="tasks">New task</button></div>
+        <div id="tasks-list" class="record-list"></div>
+      </section>
+
+      <footer class="crm-footer">Spectre CRM stores each user's records in Spectre Cloud with row level security.</footer>
+    </main>
+  </div>
+
+  <dialog id="record-dialog" class="record-dialog">
+    <form id="record-form" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">SPECTRE CRM</p><h2 id="dialog-title">New record</h2></div><button type="button" class="icon-button" id="dialog-close" aria-label="Close">×</button></div>
+      <div id="dialog-fields" class="dialog-fields"></div>
+      <p id="dialog-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="quiet" id="dialog-cancel">Cancel</button><button class="primary" type="submit">Save record</button></div>
+    </form>
+  </dialog>
+  <script src="/crm.js"></script>
+</body>
+</html>

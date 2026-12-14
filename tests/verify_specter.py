@@ -12,11 +12,13 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "specter-ai"))
 
 from gateway import make_handler  # noqa: E402
+import system_ops  # noqa: E402
 
 
 def _req(url: str, method: str = "GET", body: dict | None = None) -> tuple[int, str]:
@@ -37,6 +39,9 @@ def _req(url: str, method: str = "GET", body: dict | None = None) -> tuple[int, 
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["SPECTER_AI_CONFIG"] = str(Path(tmp) / "config.json")
+        isolated_user_config = str(Path(tmp) / "user-config")
+        os.environ["APPDATA"] = isolated_user_config
+        os.environ["XDG_CONFIG_HOME"] = isolated_user_config
 
         # 1. Start Gateway + Liquid Glass UI on an ephemeral local port
         ui_dir = ROOT / "specter-ui" / "web"
@@ -105,25 +110,55 @@ def main() -> None:
             capture_output=True,
             text=True,
         )
-        assert res.returncode == 0 and "Specter Bridge" in res.stdout, res.stderr
+        assert res.returncode == 0 and "Specter App Runtime Status" in res.stdout, res.stderr
 
         # 4. Verify all critical ISO build & OS overlay files exist
         required_files = [
             ROOT / "VERSION",
             ROOT / "os" / "build.sh",
             ROOT / "os" / "config" / "package-lists" / "specter.list.chroot",
-            ROOT / "os" / "config" / "hooks" / "live" / "0100-install-waydroid.hook.chroot",
-            ROOT / "os" / "config" / "hooks" / "live" / "0110-install-ollama.hook.chroot",
             ROOT / "os" / "config" / "hooks" / "live" / "0120-configure-specter.hook.chroot",
+            ROOT / "os" / "config" / "includes.chroot" / "etc" / "systemd" / "user" / "specter-ai-gateway.service",
+            ROOT / "os" / "config" / "includes.chroot" / "usr" / "share" / "wayland-sessions" / "specter.desktop",
             ROOT / "os" / "config" / "includes.chroot" / "usr" / "share" / "backgrounds" / "specter-liquid-glass.svg",
-            ROOT / "os" / "config" / "includes.chroot" / "etc" / "dconf" / "db" / "specter.d" / "99-specter-liquid-glass",
-            ROOT / "os" / "config" / "includes.chroot" / "etc" / "calamares" / "branding" / "specter" / "branding.desc",
+            ROOT / "os" / "config" / "includes.chroot" / "usr" / "local" / "bin" / "specter-diagnostics",
             ROOT / "Dockerfile.builder",
             ROOT / "scripts" / "build-windows.ps1",
+            ROOT / "scripts" / "check-debian-packages.py",
             ROOT / ".github" / "workflows" / "build-iso.yml",
+            ROOT / ".github" / "workflows" / "build-mobile.yml",
         ]
         for f in required_files:
             assert f.exists(), f"Missing required OS file: {f}"
+        assert not (ROOT / "os" / "config" / "hooks" / "live" / "0100-install-waydroid.hook.chroot").exists()
+        assert not (ROOT / "os" / "config" / "hooks" / "live" / "0110-install-ollama.hook.chroot").exists()
+        assert "specter-session-init" not in (ROOT / "os" / "config" / "hooks" / "live" / "0120-configure-specter.hook.chroot").read_text(encoding="utf-8")
+
+        # 5. Exercise supported Plasma integrations without touching the host desktop.
+        wallpaper_dir = Path(tmp) / "wallpapers"
+        wallpaper_dir.mkdir()
+        wallpaper_file = wallpaper_dir / "spectre-mountain-gold.jpg"
+        wallpaper_file.write_bytes(b"test image placeholder")
+        with (
+            patch.object(system_ops.platform, "system", return_value="Linux"),
+            patch.object(system_ops.shutil, "which", return_value="/usr/bin/plasma-apply-wallpaperimage"),
+            patch.object(system_ops, "WALLPAPER_DIR", wallpaper_dir),
+            patch.object(system_ops, "_run", return_value=(0, "", "")) as run,
+            patch.object(system_ops.Path, "home", return_value=Path(tmp)),
+        ):
+            wallpaper_result = system_ops.set_wallpaper(str(wallpaper_file))
+            assert wallpaper_result["ok"] and wallpaper_result["applied"] is True
+            assert run.call_args.args[0] == [
+                "/usr/bin/plasma-apply-wallpaperimage",
+                "-f",
+                "preserveAspectCrop",
+                str(wallpaper_file),
+            ]
+            lock_result = system_ops.power_action("lock")
+            assert lock_result["ok"]
+            assert run.call_args.args[0] == ["loginctl", "lock-session"]
+            trackpad_result = system_ops.toggle_trackpad(tap_to_click=True)
+            assert not trackpad_result["ok"] and "not connected" in trackpad_result["error"]
 
     print("ALL SPECTER OS VERIFICATION CHECKS PASSED!")
 

@@ -22,12 +22,18 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({
       os_name: "Spectre OS",
-      version: "0.3.0-dev",
+      version: "0.4.0-dev",
       profile: { display_name: "Brendon" },
       config: { enabled: true, mode: "hybrid", local: { model: "qwen2.5:1.5b" }, cloud: { active_provider: "openrouter", providers: {} } },
       system: { os: "Spectre OS 0.3", disk_free_gb: 256.0, disk_total_gb: 512.0, battery_pct: 92 },
       audio: { volume_pct: 95, muted: false },
-      bridge: { android_waydroid: { available: true }, windows_wine: { available: true }, linux_native: { available: true }, apple_compat: { pwa_browser: true } },
+      bridge: {
+        android_waydroid: { available: false, note: "Not integrated in this preview." },
+        windows_wine: { available: false, note: "Not integrated in this preview." },
+        linux_native: { available: true },
+        macos_darling: { darling: false, note: "Experimental and not installed." },
+        web_apps: { available: true },
+      },
     }));
     return;
   }
@@ -44,6 +50,6 @@ const server = http.createServer((req, res) => {
 
 server.listen(11436, "127.0.0.1", () => {
   const url = "http://127.0.0.1:11436/desktop.html";
-  console.log(`Spectre OS v0.3 Desktop Shell Preview running at ${url}`);
+  console.log(`Spectre OS v0.4.0-dev Desktop Shell Preview running at ${url}`);
   exec(`start "" "${url}"`);
 });

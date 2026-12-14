@@ -1,5 +1,7 @@
 # 🛠️ Wall Street Edge & Black Mamba Bot: PC Desktop Application
 
+> **Status: planning document for a separate application prototype.** The interface, trading statistics, broker latency, order-routing examples, and risk outcomes below are illustrative, not measured results. The repository does not yet contain a validated Windows installer or verified live-trading workflow. Never present simulated orders as real executions.
+
 Welcome to the architectural and development guide for **Wall Street Edge**, a premium, high-performance PC Forex trading desktop application housing the autonomous **Black Mamba** AI trading bot.
 
 This document outlines the desktop integration architecture, the local filesystem directory structure, the setup/packaging configuration for Windows installers/uninstallers, and the premium visual design system designed to match the Black Mamba aesthetic.

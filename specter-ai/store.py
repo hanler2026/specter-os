@@ -66,7 +66,7 @@ CATALOG: list[dict[str, Any]] = [
         "version": "3.x",
         "description": "Plays almost every video and audio format out of the box.",
         "check_bin": "vlc",
-        "install_cmd": ["sudo", "-n", "apt-get", "install", "-y", "vlc"],
+        "install_cmd": ["pkexec", "apt-get", "install", "-y", "vlc"],
         "featured": True,
     },
     {
@@ -78,7 +78,7 @@ CATALOG: list[dict[str, Any]] = [
         "version": "Latest",
         "description": "Professional image manipulation, photo retouching, and graphic design.",
         "check_bin": "gimp",
-        "install_cmd": ["sudo", "-n", "apt-get", "install", "-y", "gimp"],
+        "install_cmd": ["pkexec", "apt-get", "install", "-y", "gimp"],
         "featured": False,
     },
     {
@@ -148,12 +148,12 @@ CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "waydroid-android",
-        "name": "Android App Environment (Waydroid)",
+        "name": "Waydroid (experimental runtime)",
         "category": "Android Apps",
         "compat": "Android",
-        "verified": True,
-        "version": "Android 13",
-        "description": "Run WhatsApp and Android .apk applications natively on Spectre OS Wayland.",
+        "verified": False,
+        "version": "Optional",
+        "description": "Experimental Android container. Requires Wayland, suitable kernel Binder support, and APKs built for the host CPU architecture; not included in the base image.",
         "check_bin": "waydroid",
         "install_cmd": ["specter-app", "android", "init"],
         "featured": True,
@@ -180,7 +180,7 @@ CATALOG: list[dict[str, Any]] = [
         "version": "Latest",
         "description": "Fast, lightweight, ad-free BitTorrent client.",
         "check_bin": "qbittorrent",
-        "install_cmd": ["sudo", "-n", "apt-get", "install", "-y", "qbittorrent"],
+        "install_cmd": ["pkexec", "apt-get", "install", "-y", "qbittorrent"],
         "featured": False,
     },
 ]

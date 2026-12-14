@@ -20,4 +20,6 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
-ENTRYPOINT ["/bin/bash", "/workspace/os/build.sh"]
+COPY scripts/build-container.sh /usr/local/bin/specter-build-container
+RUN chmod +x /usr/local/bin/specter-build-container
+ENTRYPOINT ["/usr/local/bin/specter-build-container"]

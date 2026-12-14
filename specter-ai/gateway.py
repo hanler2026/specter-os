@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import ipaddress
 import os
 import platform
 import shutil
@@ -13,6 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 # Support importing sibling modules regardless of invocation path
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -27,7 +29,7 @@ from config import (  # noqa: E402
     sanitize_config_for_ui,
     save_config,
 )
-from accounts import load_profile, save_profile, specter_cloud_auth  # noqa: E402
+from accounts import account_session_status, load_profile, save_profile, specter_cloud_auth  # noqa: E402
 from aura import (  # noqa: E402
     add_reminder,
     decide_permission,
@@ -75,14 +77,6 @@ from phonelink import (  # noqa: E402
     wireless_connect,
     wireless_pair,
 )
-from nearby import (  # noqa: E402
-    list_peers,
-    receive_file,
-    receive_message,
-    send_file_to_peer,
-    send_message_to_peer,
-    start_nearby_beacon,
-)
 from store import get_store_catalog, install_store_app, update_all_apps  # noqa: E402
 from system_ops import (  # noqa: E402
     audio_set,
@@ -90,6 +84,7 @@ from system_ops import (  # noqa: E402
     bluetooth_status,
     bluetooth_toggle,
     get_system_overview,
+    get_desktop_preferences,
     launch_system_tool,
     power_action,
     set_wallpaper,
@@ -99,6 +94,8 @@ from system_ops import (  # noqa: E402
     wifi_scan,
     wifi_toggle,
 )
+from crm import create_record, delete_record, list_records, update_record  # noqa: E402
+from version import get_version  # noqa: E402
 
 
 def _http_json(
@@ -295,22 +292,25 @@ def get_bridge_status() -> dict[str, Any]:
         },
         "android_waydroid": {
             "available": bool(shutil.which("waydroid")),
-            "note": "Runs Android APKs (e.g., WhatsApp) natively on Wayland.",
+            "note": "Optional experimental runtime; requires a Wayland session, suitable Binder support, and an APK built for the host architecture.",
         },
         "windows_wine": {
             "available": bool(shutil.which("wine") or shutil.which("wine64")),
             "bottles": bool(shutil.which("bottles")),
-            "note": "Runs Windows .exe and .msi applications in isolated Specter prefixes.",
+            "note": "Wine compatibility varies by application; installation does not guarantee that a Windows app will run.",
         },
-        "apple_compat": {
+        "macos_darling": {
             "darling": bool(shutil.which("darling")),
-            "pwa_browser": bool(
+            "note": "Experimental macOS compatibility only; support varies by application. This does not run iOS apps.",
+        },
+        "web_apps": {
+            "available": bool(
                 shutil.which("chromium")
                 or shutil.which("google-chrome")
                 or shutil.which("firefox")
                 or shutil.which("epiphany")
             ),
-            "note": "Experimental macOS CLI via Darling; iOS/macOS web apps via PWA wrappers.",
+            "note": "Progressive web apps are web apps, not macOS or iOS apps.",
         },
     }
 
@@ -325,11 +325,30 @@ def make_handler(ui_dir: Path | None = None):
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            origin = self.headers.get("Origin")
+            if origin and self._request_is_local():
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
             self.end_headers()
             self.wfile.write(raw)
+
+        def _request_is_local(self) -> bool:
+            try:
+                if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                    return False
+            except ValueError:
+                return False
+            host = self.headers.get("Host", "")
+            host_parts = urlsplit(f"//{host}")
+            if host_parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
+                return False
+            origin = self.headers.get("Origin")
+            if not origin:
+                return True
+            origin_parts = urlsplit(origin)
+            return origin_parts.scheme == "http" and origin_parts.netloc.casefold() == host.casefold()
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0"))
@@ -339,9 +358,15 @@ def make_handler(ui_dir: Path | None = None):
             return json.loads(raw) if raw.strip() else {}
 
         def do_OPTIONS(self) -> None:
+            if not self._request_is_local():
+                self._send_json(403, {"error": "Only same-origin local requests are allowed."})
+                return
             self._send_json(200, {"ok": True})
 
         def do_GET(self) -> None:
+            if not self._request_is_local():
+                self._send_json(403, {"error": "Specter Control Center accepts local requests only."})
+                return
             path = self.path.split("?", 1)[0]
 
             if path == "/api/status":
@@ -355,13 +380,14 @@ def make_handler(ui_dir: Path | None = None):
                     200,
                     {
                         "os_name": "Specter OS",
-                        "version": "0.2.0-dev",
+                        "version": get_version(),
                         "edition": "Developer & Student Edition",
                         "config": sanitize_config_for_ui(cfg),
                         "ollama": ollama,
                         "recommended_models": RECOMMENDED_LOCAL_MODELS,
                         "bridge": get_bridge_status(),
                         "system": get_system_overview(),
+                        "desktop": get_desktop_preferences(),
                         "audio": audio_status(),
                         "profile": load_profile(),
                         "studio_apps": list_projects(),
@@ -410,10 +436,6 @@ def make_handler(ui_dir: Path | None = None):
                 from urllib.parse import parse_qs, urlparse
                 qs = parse_qs(urlparse(self.path).query)
                 self._send_json(200, ai_file_search(qs.get("q", [""])[0]))
-                return
-
-            if path == "/api/nearby/peers":
-                self._send_json(200, list_peers())
                 return
 
             if path == "/api/aura/status":
@@ -497,6 +519,16 @@ def make_handler(ui_dir: Path | None = None):
                 self._send_json(200, {"profile": load_profile()})
                 return
 
+            if path == "/api/account/session":
+                self._send_json(200, account_session_status())
+                return
+
+            if path.startswith("/api/crm/"):
+                entity = path.removeprefix("/api/crm/")
+                status, result = list_records(entity)
+                self._send_json(status, result)
+                return
+
             # Serve Specter Studio generated web apps at /apps/<slug>/<file>
             if path.startswith("/apps/"):
                 rel = path[len("/apps/"):]
@@ -550,6 +582,9 @@ def make_handler(ui_dir: Path | None = None):
             self._send_json(404, {"error": f"Not found: {path}"})
 
         def do_POST(self) -> None:
+            if not self._request_is_local():
+                self._send_json(403, {"error": "Specter Control Center accepts local requests only."})
+                return
             path = self.path.split("?", 1)[0]
             try:
                 body = self._read_json()
@@ -821,32 +856,6 @@ def make_handler(ui_dir: Path | None = None):
                 self._send_json(200 if res.get("ok") else 400, res)
                 return
 
-            if path == "/api/nearby/receive-msg":
-                res = receive_message(str(body.get("sender", "Peer")), str(body.get("text", "")), self.client_address[0])
-                self._send_json(200, res)
-                return
-
-            if path == "/api/nearby/send-msg":
-                prof = load_profile()
-                res = send_message_to_peer(
-                    str(body.get("ip", "")),
-                    int(body.get("port", 11435)),
-                    prof.get("display_name", "Spectre User"),
-                    str(body.get("text", "")),
-                )
-                self._send_json(200 if res.get("ok") else 400, res)
-                return
-
-            if path == "/api/nearby/receive-file":
-                res = receive_file(str(body.get("filename", "file.bin")), str(body.get("content_b64", "")))
-                self._send_json(200, res)
-                return
-
-            if path == "/api/nearby/send-file":
-                res = send_file_to_peer(str(body.get("ip", "")), int(body.get("port", 11435)), str(body.get("path", "")))
-                self._send_json(200 if res.get("ok") else 400, res)
-                return
-
             if path == "/api/system/wallpaper":
                 res = set_wallpaper(str(body.get("path", "")))
                 self._send_json(200 if res.get("ok") else 400, res)
@@ -955,8 +964,7 @@ def make_handler(ui_dir: Path | None = None):
                 res = save_profile(
                     display_name=str(body.get("display_name", "Specter User")),
                     email=str(body.get("email", "")),
-                    lock_pin=str(body.get("lock_pin", "")),
-                    account_type=str(body.get("account_type", "local")),
+                    account_type=str(body["account_type"]) if body.get("account_type") else None,
                     mark_setup_complete=bool(body.get("mark_setup_complete", True)),
                 )
                 self._send_json(200, res)
@@ -972,15 +980,58 @@ def make_handler(ui_dir: Path | None = None):
                 self._send_json(status, res)
                 return
 
+            if path == "/api/account/logout":
+                status, res = specter_cloud_auth(action="logout")
+                self._send_json(status, res)
+                return
+
+            if path.startswith("/api/crm/"):
+                parts = path.strip("/").split("/")
+                if len(parts) == 3:
+                    status, res = create_record(parts[2], body)
+                elif len(parts) == 4:
+                    status, res = update_record(parts[2], parts[3], body)
+                else:
+                    status, res = 404, {"error": "Unknown CRM route."}
+                self._send_json(status, res)
+                return
+
             self._send_json(404, {"error": f"Not found: {path}"})
+
+        def do_DELETE(self) -> None:
+            if not self._request_is_local():
+                self._send_json(403, {"error": "Specter Control Center accepts local requests only."})
+                return
+            path = self.path.split("?", 1)[0]
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[:2] == ["api", "crm"]:
+                status, result = delete_record(parts[2], parts[3])
+                self._send_json(status, result)
+                return
+            self._send_json(404, {"error": f"Not found: {path}"})
+
+        def do_PATCH(self) -> None:
+            if not self._request_is_local():
+                self._send_json(403, {"error": "Specter Control Center accepts local requests only."})
+                return
+            path = self.path.split("?", 1)[0]
+            parts = path.strip("/").split("/")
+            if len(parts) != 4 or parts[:2] != ["api", "crm"]:
+                self._send_json(404, {"error": f"Not found: {path}"})
+                return
+            try:
+                body = self._read_json()
+            except Exception as exc:
+                self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+                return
+            status, result = update_record(parts[2], parts[3], body)
+            self._send_json(status, result)
 
     return SpecterGatewayHandler
 
 
-def run_server(host: str = "0.0.0.0", port: int = 11435, ui_dir: Path | None = None) -> None:
-    """Start the Spectre AI Gateway, Control Center, and Offline Nearby Drop Beacon."""
-    prof = load_profile()
-    start_nearby_beacon(gateway_port=port, display_name=prof.get("display_name", "Spectre PC"))
+def run_server(host: str = "127.0.0.1", port: int = 11435, ui_dir: Path | None = None) -> None:
+    """Start the local-only Specter AI Gateway and Control Center."""
     start_proactive_monitor()
     server = ThreadingHTTPServer((host, port), make_handler(ui_dir=ui_dir))
     print(f"Spectre OS Gateway listening on http://{host}:{port}")
@@ -995,4 +1046,5 @@ def run_server(host: str = "0.0.0.0", port: int = 11435, ui_dir: Path | None = N
 if __name__ == "__main__":
     default_ui = ROOT_DIR / "specter-ui" / "web"
     port = int(os.environ.get("SPECTER_AI_PORT", "11435"))
-    run_server(port=port, ui_dir=default_ui if default_ui.exists() else None)
+    host = os.environ.get("SPECTER_AI_HOST", "127.0.0.1")
+    run_server(host=host, port=port, ui_dir=default_ui if default_ui.exists() else None)
