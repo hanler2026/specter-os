@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.spectreos.social.BuildConfig
@@ -81,8 +82,25 @@ class SpectreUpdater(private val context: Context) {
         }
     }
 
+    fun cleanupInstalledUpdates() {
+        runCatching {
+            val dir = File(context.cacheDir, "updates")
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { it.delete() }
+            }
+        }
+    }
+
+    fun availableSpaceBytes(): Long = runCatching {
+        val stat = StatFs(context.cacheDir.absolutePath)
+        stat.availableBytes
+    }.getOrDefault(Long.MAX_VALUE)
+
     suspend fun downloadUpdateApk(apkUrl: String, onProgress: (Int) -> Unit): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            if (availableSpaceBytes() < 80L * 1024L * 1024L) {
+                throw IllegalStateException("Your phone storage is full. Free up space to download and install this update.")
+            }
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val target = File(dir, "spectre-social-update.apk")
             if (target.exists()) target.delete()

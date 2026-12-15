@@ -16,6 +16,22 @@ import java.util.Locale
 import java.util.UUID
 import okhttp3.OkHttpClient
 
+private fun JSONObject.optCleanString(key: String): String? {
+    if (isNull(key)) return null
+    val v = optString(key)
+    return v.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+}
+
+data class NotificationItem(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val body: String,
+    val actorUsername: String,
+    val actorAvatarUrl: String,
+    val createdAt: String
+)
+
 data class UserProfile(
     val id: String,
     val username: String,
@@ -46,7 +62,9 @@ data class ConversationItem(
     val lastMessage: String = "",
     val isPinned: Boolean = false,
     val markedUnread: Boolean = false,
-    val peerUnavailable: Boolean = false
+    val peerUnavailable: Boolean = false,
+    val isArchived: Boolean = false,
+    val isRestricted: Boolean = false
 )
 
 data class ChatMessage(
@@ -102,7 +120,10 @@ data class MomentItem(
     val allowComments: Boolean = true,
     val commentsVisibility: String = "public",
     val scheduledFor: String? = null,
-    val commentCount: Int = 0
+    val commentCount: Int = 0,
+    val createdAt: String = "",
+    val isMutedByMe: Boolean = false,
+    val localCachePath: String? = null
 )
 
 data class MomentCommentItem(
@@ -276,6 +297,7 @@ class SpectreCloudRepository(private val appContext: Context) {
         .put("peer_avatar_url", c.peerAvatarUrl).put("peer_show_activity", c.peerShowActivity)
         .put("peer_last_seen_at", c.peerLastSeenAt ?: JSONObject.NULL).put("last_message", c.lastMessage)
         .put("is_pinned", c.isPinned).put("marked_unread", c.markedUnread).put("peer_unavailable", c.peerUnavailable)
+        .put("is_archived", c.isArchived).put("is_restricted", c.isRestricted)
 
     private fun messageJson(m: ChatMessage) = JSONObject()
         .put("id", m.id).put("conversation_id", m.conversationId).put("sender_id", m.senderId)
@@ -296,35 +318,36 @@ class SpectreCloudRepository(private val appContext: Context) {
     private fun profileFromJson(o: JSONObject) = UserProfile(
         o.optString("id"), o.optString("username"), o.optString("display_name"),
         o.optString("about"), o.optString("avatar_url"), o.optBoolean("show_activity", true),
-        o.optString("last_seen_at").takeIf { it.isNotBlank() }, o.optString("connection_state", "none"),
+        o.optCleanString("last_seen_at"), o.optString("connection_state", "none"),
         o.optBoolean("show_read_receipts", true),
         o.optString("account_status", "active"),
-        o.optString("dormant_at").takeIf { it.isNotBlank() },
-        o.optString("reactivate_at").takeIf { it.isNotBlank() },
-        o.optString("deletion_requested_at").takeIf { it.isNotBlank() },
+        o.optCleanString("dormant_at"),
+        o.optCleanString("reactivate_at"),
+        o.optCleanString("deletion_requested_at"),
         o.optString("phone_number")
     )
 
     private fun conversationFromJson(o: JSONObject) = ConversationItem(
         o.optString("id"), o.optString("title"), o.optBoolean("is_group"),
         o.optBoolean("is_private_mode"), if (o.isNull("default_expiry_seconds")) null else o.optInt("default_expiry_seconds"),
-        o.optString("peer_id").takeIf { it.isNotBlank() }, o.optString("peer_avatar_url"),
-        o.optBoolean("peer_show_activity"), o.optString("peer_last_seen_at").takeIf { it.isNotBlank() },
-        o.optString("last_message"), o.optBoolean("is_pinned"), o.optBoolean("marked_unread"), o.optBoolean("peer_unavailable")
+        o.optCleanString("peer_id"), o.optString("peer_avatar_url"),
+        o.optBoolean("peer_show_activity"), o.optCleanString("peer_last_seen_at"),
+        o.optString("last_message"), o.optBoolean("is_pinned"), o.optBoolean("marked_unread"), o.optBoolean("peer_unavailable"),
+        o.optBoolean("is_archived"), o.optBoolean("is_restricted")
     )
 
     private fun messageFromJson(o: JSONObject) = ChatMessage(
         o.optString("id"), o.optString("conversation_id"), o.optString("sender_id"),
-        o.optString("body"), o.optBoolean("view_once"), o.optString("expires_at").takeIf { it.isNotBlank() },
-        o.optString("created_at"), o.optString("reply_to_id").takeIf { it.isNotBlank() },
-        o.optString("edited_at").takeIf { it.isNotBlank() }, o.optJSONObject("attachment")?.let(::attachmentFromJson),
+        o.optString("body"), o.optBoolean("view_once"), o.optCleanString("expires_at"),
+        o.optString("created_at"), o.optCleanString("reply_to_id"),
+        o.optCleanString("edited_at"), o.optJSONObject("attachment")?.let(::attachmentFromJson),
         o.optBoolean("deleted_for_everyone"),
-        o.optString("scheduled_for").takeIf { it.isNotBlank() },
+        o.optCleanString("scheduled_for"),
         buildList {
             val arr = o.optJSONArray("ghost_consumed_by") ?: JSONArray()
             for (i in 0 until arr.length()) add(arr.optString(i))
         },
-        o.optString("local_file_path").takeIf { it.isNotBlank() }
+        o.optCleanString("local_file_path")
     )
 
     private fun attachmentFromJson(o: JSONObject) = MessageAttachment(
@@ -344,8 +367,11 @@ class SpectreCloudRepository(private val appContext: Context) {
         o.optBoolean("allow_download"), o.optBoolean("allow_reshare"),
         o.optBoolean("allow_replies", true), o.optBoolean("allow_comments", true),
         o.optString("comments_visibility", "public"),
-        o.optString("scheduled_for").takeIf { it.isNotBlank() },
-        o.optInt("comment_count")
+        o.optCleanString("scheduled_for"),
+        o.optInt("comment_count"),
+        o.optString("created_at"),
+        o.optBoolean("is_muted_by_me"),
+        o.optCleanString("local_cache_path")
     )
 
     suspend fun checkUsernameAvailable(usernameRaw: String): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -469,12 +495,12 @@ class SpectreCloudRepository(private val appContext: Context) {
                 about = o.optString("about"),
                 avatarUrl = o.optString("avatar_url"),
                 showActivity = o.optBoolean("show_activity", true),
-                lastSeenAt = o.optString("last_seen_at").takeIf { it.isNotBlank() },
+                lastSeenAt = o.optCleanString("last_seen_at"),
                 showReadReceipts = o.optBoolean("show_read_receipts", true),
                 accountStatus = o.optString("account_status", "active"),
-                dormantAt = o.optString("dormant_at").takeIf { it.isNotBlank() },
-                reactivateAt = o.optString("reactivate_at").takeIf { it.isNotBlank() },
-                deletionRequestedAt = o.optString("deletion_requested_at").takeIf { it.isNotBlank() },
+                dormantAt = o.optCleanString("dormant_at"),
+                reactivateAt = o.optCleanString("reactivate_at"),
+                deletionRequestedAt = o.optCleanString("deletion_requested_at"),
                 phoneNumber = o.optString("phone_number")
             )
         cacheProfile(profile)
@@ -735,18 +761,137 @@ class SpectreCloudRepository(private val appContext: Context) {
                 isGroup = o.optBoolean("is_group", false),
                 isPrivateMode = o.optBoolean("is_private_mode", false),
                 defaultExpirySeconds = if (o.isNull("default_expiry_seconds")) null else o.optInt("default_expiry_seconds"),
-                peerId = o.optString("peer_id").takeIf { it.isNotBlank() },
+                peerId = o.optCleanString("peer_id"),
                 peerAvatarUrl = o.optString("peer_avatar_url"),
                 peerShowActivity = o.optBoolean("peer_show_activity"),
-                peerLastSeenAt = o.optString("peer_last_seen_at").takeIf { it.isNotBlank() },
+                peerLastSeenAt = o.optCleanString("peer_last_seen_at"),
                 lastMessage = o.optString("last_message"),
                 isPinned = o.optBoolean("is_pinned"),
                 markedUnread = o.optBoolean("marked_unread"),
-                peerUnavailable = o.optBoolean("peer_unavailable")
+                peerUnavailable = o.optBoolean("peer_unavailable"),
+                isArchived = o.optBoolean("is_archived"),
+                isRestricted = o.optBoolean("is_restricted")
             )
         }
         saveList("conversations", list.map(::conversationJson))
         Result.success(list)
+    }
+
+    suspend fun setConversationArchived(convId: String, archived: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_set_conversation_archived", "POST", JSONObject().put("conv_id", convId).put("archived", archived))
+        if (code in 200..299) Result.success(archived) else Result.failure(Exception(parseError(text, "Could not update archive status")))
+    }
+
+    suspend fun setConversationRestricted(convId: String, restricted: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_set_conversation_restricted", "POST", JSONObject().put("conv_id", convId).put("restricted", restricted))
+        if (code in 200..299) Result.success(restricted) else Result.failure(Exception(parseError(text, "Could not update restricted mode")))
+    }
+
+    suspend fun setConversationExpiry(convId: String, expirySeconds: Int?): Result<Int?> = withContext(Dispatchers.IO) {
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_set_conversation_expiry", "POST",
+            JSONObject().put("conv_id", convId).put("expiry_secs", expirySeconds ?: JSONObject.NULL)
+        )
+        if (code in 200..299) Result.success(expirySeconds) else Result.failure(Exception(parseError(text, "Could not update timer")))
+    }
+
+    suspend fun createGroupConversation(title: String, memberIds: List<String>): Result<ConversationItem> = withContext(Dispatchers.IO) {
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_create_group_conversation", "POST",
+            JSONObject().put("group_title", title.trim()).put("member_ids", JSONArray(memberIds))
+        )
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "Could not create group")))
+        val created = JSONArray(text).getJSONObject(0)
+        Result.success(ConversationItem(created.getString("id"), created.optString("title", title.trim()), true, false, null))
+    }
+
+    suspend fun reportUser(targetUserId: String, reason: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_report_user", "POST",
+            JSONObject().put("target_user_id", targetUserId).put("report_reason", reason.trim())
+        )
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not submit report")))
+    }
+
+    suspend fun toggleMuteMoments(targetUserId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_toggle_mute_moments", "POST", JSONObject().put("target_user_id", targetUserId))
+        if (code in 200..299) Result.success(text.trim().equals("true", true))
+        else Result.failure(Exception(parseError(text, "Could not update Moment mute")))
+    }
+
+    suspend fun fetchNotifications(): Result<List<NotificationItem>> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_list_notifications", "POST", JSONObject())
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "Could not load notifications")))
+        val arr = JSONArray(text)
+        Result.success((0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            NotificationItem(
+                o.optString("id"), o.optString("kind"), o.optString("title"),
+                o.optString("body"), o.optString("actor_username"), o.optString("actor_avatar_url"), o.optString("created_at")
+            )
+        })
+    }
+
+    suspend fun verifyAccountPassword(password: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val username = cachedProfile()?.username ?: return@withContext Result.failure(Exception("Not signed in"))
+        val (resCode, resText) = request(
+            "/rest/v1/rpc/spectre_resolve_login_email", "POST",
+            JSONObject().put("identifier", username), useUserToken = false
+        )
+        if (resCode !in 200..299) return@withContext Result.failure(Exception("Could not verify account"))
+        val email = resText.trim().trim('"')
+        val (code, _) = request(
+            "/auth/v1/token?grant_type=password", "POST",
+            JSONObject().put("email", email).put("password", password), useUserToken = false
+        )
+        Result.success(code in 200..299)
+    }
+
+    fun logClientErrorAsync(screen: String, code: String, detail: String) {
+        Thread {
+            runCatching {
+                request(
+                    "/rest/v1/rpc/spectre_log_client_error", "POST",
+                    JSONObject()
+                        .put("app_ver", BuildConfig.VERSION_NAME)
+                        .put("screen_name", screen)
+                        .put("err_code", code)
+                        .put("err_detail", detail.take(900))
+                )
+            }
+        }.start()
+    }
+
+    // --- Local device preferences: Chat Lock PIN, Chat Themes, Peer Notifications, Offline Moments ---
+    fun hasChatLockPin(): Boolean = !prefs.getString(cacheKey("chat_lock_pin"), null).isNullOrBlank()
+    fun setChatLockPin(pin: String) { prefs.edit().putString(cacheKey("chat_lock_pin"), pin).apply() }
+    fun verifyChatLockPin(pin: String): Boolean = prefs.getString(cacheKey("chat_lock_pin"), null) == pin
+    fun lockedConversationIds(): Set<String> = prefs.getStringSet(cacheKey("locked_convs"), emptySet()) ?: emptySet()
+    fun setConversationLocked(convId: String, locked: Boolean) {
+        val cur = lockedConversationIds().toMutableSet()
+        if (locked) cur.add(convId) else cur.remove(convId)
+        prefs.edit().putStringSet(cacheKey("locked_convs"), cur).apply()
+    }
+    fun chatThemeFor(convId: String): String = prefs.getString(cacheKey("theme_$convId"), "obsidian") ?: "obsidian"
+    fun setChatTheme(convId: String, theme: String) { prefs.edit().putString(cacheKey("theme_$convId"), theme).apply() }
+    fun isChatMuted(convId: String): Boolean = prefs.getBoolean(cacheKey("mute_$convId"), false)
+    fun setChatMuted(convId: String, muted: Boolean) { prefs.edit().putBoolean(cacheKey("mute_$convId"), muted).apply() }
+    fun isChatVibrate(convId: String): Boolean = prefs.getBoolean(cacheKey("vibrate_$convId"), true)
+    fun setChatVibrate(convId: String, vibrate: Boolean) { prefs.edit().putBoolean(cacheKey("vibrate_$convId"), vibrate).apply() }
+
+    fun cachedMomentFile(momentId: String): File = File(File(appContext.filesDir, "moments_cache"), "$momentId.img")
+    suspend fun cacheMomentPhotoLocally(moment: MomentItem): String? = withContext(Dispatchers.IO) {
+        if (moment.mediaType != "image" || moment.mediaUrl.isBlank()) return@withContext null
+        val target = cachedMomentFile(moment.id)
+        if (target.exists() && target.length() > 0) return@withContext target.absolutePath
+        runCatching {
+            target.parentFile?.mkdirs()
+            val bytes = URL(moment.mediaUrl).openStream().use { it.readBytes() }
+            if (bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024) {
+                target.writeBytes(bytes)
+                target.absolutePath
+            } else null
+        }.getOrNull()
     }
 
     suspend fun togglePinConversation(convId: String): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -852,13 +997,13 @@ class SpectreCloudRepository(private val appContext: Context) {
                 senderId = o.optString("sender_id"),
                 body = o.optString("body"),
                 viewOnce = o.optBoolean("view_once", false),
-                expiresAt = if (o.isNull("expires_at")) null else o.optString("expires_at"),
+                expiresAt = o.optCleanString("expires_at"),
                 createdAt = o.optString("created_at"),
-                replyToId = o.optString("reply_to_id").takeIf { it.isNotBlank() },
-                editedAt = o.optString("edited_at").takeIf { it.isNotBlank() },
+                replyToId = o.optCleanString("reply_to_id"),
+                editedAt = o.optCleanString("edited_at"),
                 attachment = attachment,
                 deletedForEveryone = o.optBoolean("deleted_for_everyone", false),
-                scheduledFor = if (o.isNull("scheduled_for")) null else o.optString("scheduled_for").takeIf { it.isNotBlank() },
+                scheduledFor = o.optCleanString("scheduled_for"),
                 ghostConsumedBy = (0 until consumedArr.length()).map { consumedArr.optString(it) },
                 localFilePath = localFile
             )
@@ -1059,8 +1204,11 @@ class SpectreCloudRepository(private val appContext: Context) {
                 allowReplies = o.optBoolean("allow_replies", true),
                 allowComments = o.optBoolean("allow_comments", true),
                 commentsVisibility = o.optString("comments_visibility", "public"),
-                scheduledFor = if (o.isNull("scheduled_for")) null else o.optString("scheduled_for").takeIf { it.isNotBlank() },
-                commentCount = o.optInt("comment_count")
+                scheduledFor = o.optCleanString("scheduled_for"),
+                commentCount = o.optInt("comment_count"),
+                createdAt = o.optString("created_at"),
+                isMutedByMe = o.optBoolean("is_muted_by_me"),
+                localCachePath = cachedMomentFile(o.optString("id")).takeIf { it.exists() && it.length() > 0 }?.absolutePath
             )
         }
         saveList("moments", list.map {
@@ -1072,7 +1220,8 @@ class SpectreCloudRepository(private val appContext: Context) {
                 .put("viewed_by_me", it.viewedByMe).put("allow_download", it.allowDownload).put("allow_reshare", it.allowReshare)
                 .put("allow_replies", it.allowReplies).put("allow_comments", it.allowComments)
                 .put("comments_visibility", it.commentsVisibility).put("scheduled_for", it.scheduledFor ?: JSONObject.NULL)
-                .put("comment_count", it.commentCount)
+                .put("comment_count", it.commentCount).put("created_at", it.createdAt)
+                .put("is_muted_by_me", it.isMutedByMe).put("local_cache_path", it.localCachePath ?: JSONObject.NULL)
         })
         Result.success(list)
     }
@@ -1301,7 +1450,7 @@ class SpectreCloudRepository(private val appContext: Context) {
     } catch (error: Exception) { -1 to (error.message ?: "Image upload failed") }
 
     private fun parseError(raw: String, fallback: String): String {
-        return try {
+        val extracted = try {
             val j = JSONObject(raw)
             j.optString("error_description")
                 .ifBlank { j.optString("msg") }
@@ -1310,5 +1459,11 @@ class SpectreCloudRepository(private val appContext: Context) {
         } catch (_: Exception) {
             fallback
         }
+        val technical = listOf("row-level security", "violates", "postgres", "supabase", "relation ", "sqlstate", "pgrst", "jwt", "unauthorized")
+        if (technical.any { extracted.contains(it, ignoreCase = true) }) {
+            logClientErrorAsync("api", "sanitized_error", extracted)
+            return fallback
+        }
+        return extracted
     }
 }

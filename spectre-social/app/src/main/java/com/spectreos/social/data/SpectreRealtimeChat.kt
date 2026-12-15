@@ -74,8 +74,8 @@ class SpectreRealtimeChat(
                         }
                         else {
                             val reason = payload.optJSONObject("response")?.optString("reason").orEmpty()
-                            if (reason.isNotBlank()) onError("Live chat is reconnecting: $reason")
-                            if (reason.contains("expired", ignoreCase = true)) reconnect(forceRefresh = true)
+                            if (reason.isNotBlank()) onError(reason)
+                            reconnect(forceRefresh = true)
                         }
                     }
                     "postgres_changes" -> {
@@ -99,7 +99,7 @@ class SpectreRealtimeChat(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (!closed) {
-                    onError("Live chat disconnected; reconnecting.")
+                    onError(t.message ?: "websocket_failure")
                     reconnect(forceRefresh = true)
                 }
             }

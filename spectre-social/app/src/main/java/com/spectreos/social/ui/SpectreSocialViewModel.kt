@@ -14,6 +14,7 @@ import com.spectreos.social.data.MomentCommentItem
 import com.spectreos.social.data.MomentItem
 import com.spectreos.social.data.MomentEngagementItem
 import com.spectreos.social.data.MessageAttachment
+import com.spectreos.social.data.NotificationItem
 import com.spectreos.social.data.PresenceInfo
 import com.spectreos.social.data.SpectreCloudRepository
 import com.spectreos.social.data.SpectreRealtimeChat
@@ -66,7 +67,12 @@ data class SocialUiState(
     val checkingUpdate: Boolean = false,
     val updateDownloadProgress: Int? = null,
     val usernameAvailability: Boolean? = null,
-    val checkingUsername: Boolean = false
+    val checkingUsername: Boolean = false,
+    val notifications: List<NotificationItem> = emptyList(),
+    val uploadingMoment: Boolean = false,
+    val lockedConversationIds: Set<String> = emptySet(),
+    val hasChatLockPin: Boolean = false,
+    val activeChatTheme: String = "obsidian"
 )
 
 class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
@@ -81,7 +87,9 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             connections = repo.cachedConnections(),
             connectionRequests = repo.cachedConnectionRequests(),
             presenceVisible = repo.cachedProfile()?.showActivity ?: true,
-            readReceiptsVisible = repo.cachedProfile()?.showReadReceipts ?: true
+            readReceiptsVisible = repo.cachedProfile()?.showReadReceipts ?: true,
+            lockedConversationIds = repo.lockedConversationIds(),
+            hasChatLockPin = repo.hasChatLockPin()
         )
     )
     val state: StateFlow<SocialUiState> = _state.asStateFlow()
@@ -91,8 +99,10 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     private var realtimeSubscription: SpectreRealtimeChat? = null
     private var presenceJob: Job? = null
     private var peerPresenceJob: Job? = null
+    private var chatAutoSyncJob: Job? = null
 
     init {
+        updater.cleanupInstalledUpdates()
         if (repo.isSignedIn()) {
             refreshAll()
             startPresenceHeartbeat()
@@ -275,7 +285,8 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             statusMessage = "",
             peerPresence = null,
             peerTyping = false,
-            peerLastReadAt = null
+            peerLastReadAt = null,
+            activeChatTheme = repo.chatThemeFor(conv.id)
         )
         conv.peerId?.let(::observePeerPresence)
         realtimeSubscription?.close()
@@ -294,19 +305,40 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             },
-            onError = { message ->
-                if (_state.value.activeConversation?.id == conv.id) _state.value = _state.value.copy(statusMessage = message)
+            onError = { reason ->
+                repo.logClientErrorAsync("chat_realtime", "channel_reconnect", reason)
             }
         )
+        chatAutoSyncJob?.cancel()
+        chatAutoSyncJob = viewModelScope.launch {
+            while (_state.value.activeConversation?.id == conv.id) {
+                delay(6000)
+                refreshMessagesSilent(conv.id)
+            }
+        }
         refreshMessages(conv.id)
     }
 
     fun closeConversation() {
         realtimeSubscription?.close()
         realtimeSubscription = null
+        chatAutoSyncJob?.cancel()
         peerPresenceJob?.cancel()
         peerTypingJob?.cancel()
         _state.value = _state.value.copy(activeConversation = null, messages = emptyList(), peerPresence = null, peerTyping = false, peerLastReadAt = null)
+    }
+
+    private fun refreshMessagesSilent(convId: String) {
+        viewModelScope.launch {
+            val result = repo.fetchMessages(convId)
+            val readCursor = repo.markConversationReadAndGetPeerCursor(convId).getOrNull()
+            if (_state.value.activeConversation?.id == convId && result.isSuccess) {
+                _state.value = _state.value.copy(
+                    messages = result.getOrNull() ?: _state.value.messages,
+                    peerLastReadAt = readCursor ?: _state.value.peerLastReadAt
+                )
+            }
+        }
     }
 
     private fun observePeerPresence(peerId: String) {
@@ -592,16 +624,16 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (text.isBlank() && (imageBytes == null || imageBytes.isEmpty())) return
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true, statusMessage = "")
+            _state.value = _state.value.copy(uploadingMoment = true, statusMessage = "")
             val res = repo.postMoment(text, visibility, imageBytes, mimeType, allowDownload, allowReshare, allowReplies, allowComments, commentsVisibility, scheduledForIso)
             res.onSuccess {
                 _state.value = _state.value.copy(
-                    loading = false,
-                    statusMessage = if (scheduledForIso != null) "Moment scheduled." else "Moment published. It expires after 24 hours."
+                    uploadingMoment = false,
+                    statusMessage = if (scheduledForIso != null) "Moment scheduled." else "Moment published."
                 )
                 refreshAll()
             }.onFailure { err ->
-                _state.value = _state.value.copy(loading = false, statusMessage = err.message ?: "Failed to publish Moment")
+                _state.value = _state.value.copy(uploadingMoment = false, statusMessage = err.message ?: "Could not publish Moment. Please try again.")
             }
         }
     }
@@ -695,9 +727,146 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
 
     fun recordMomentView(moment: MomentItem) {
         viewModelScope.launch {
+            if (moment.mediaType == "image" && moment.mediaUrl.isNotBlank()) {
+                repo.cacheMomentPhotoLocally(moment)
+            }
             val result = repo.recordMomentView(moment.id)
             if (result.isSuccess && result.getOrDefault(false)) refreshMoments()
         }
+    }
+
+    fun loadNotifications() {
+        viewModelScope.launch {
+            repo.fetchNotifications().onSuccess { _state.value = _state.value.copy(notifications = it) }
+        }
+    }
+
+    fun setConversationArchived(conv: ConversationItem, archived: Boolean) {
+        viewModelScope.launch {
+            val res = repo.setConversationArchived(conv.id, archived)
+            _state.value = _state.value.copy(
+                statusMessage = res.exceptionOrNull()?.message ?: if (archived) "Chat archived." else "Chat unarchived."
+            )
+            if (res.isSuccess) refreshAll()
+        }
+    }
+
+    fun setConversationRestricted(conv: ConversationItem, restricted: Boolean) {
+        viewModelScope.launch {
+            val res = repo.setConversationRestricted(conv.id, restricted)
+            if (res.isSuccess) {
+                if (_state.value.activeConversation?.id == conv.id) {
+                    _state.value = _state.value.copy(activeConversation = conv.copy(isRestricted = restricted))
+                }
+                _state.value = _state.value.copy(
+                    statusMessage = if (restricted) "Restricted Chat enabled." else "Restricted Chat disabled."
+                )
+                refreshAll()
+            } else {
+                _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not update Restricted Chat.")
+            }
+        }
+    }
+
+    fun setChatExpiryForConversation(conv: ConversationItem, expirySeconds: Int?) {
+        viewModelScope.launch {
+            val res = repo.setConversationExpiry(conv.id, expirySeconds)
+            if (res.isSuccess) {
+                _state.value = _state.value.copy(
+                    disappearingSeconds = expirySeconds,
+                    activeConversation = if (_state.value.activeConversation?.id == conv.id) conv.copy(defaultExpirySeconds = expirySeconds, isPrivateMode = expirySeconds != null) else _state.value.activeConversation,
+                    statusMessage = if (expirySeconds == null) "Disappearing messages turned off." else "Disappearing messages updated."
+                )
+                refreshAll()
+            }
+        }
+    }
+
+    fun createGroup(title: String, memberIds: List<String>) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            val res = repo.createGroupConversation(title, memberIds)
+            res.onSuccess { conv ->
+                openConversation(conv)
+                refreshAll()
+            }.onFailure { err ->
+                _state.value = _state.value.copy(statusMessage = err.message ?: "Could not create group.")
+            }
+        }
+    }
+
+    fun toggleMuteMoments(userId: String) {
+        viewModelScope.launch {
+            val res = repo.toggleMuteMoments(userId)
+            if (res.isSuccess) {
+                _state.value = _state.value.copy(
+                    statusMessage = if (res.getOrDefault(false)) "Moments muted for this user." else "Moments unmuted."
+                )
+                refreshMoments()
+            }
+        }
+    }
+
+    fun reportUser(userId: String, reason: String) {
+        viewModelScope.launch {
+            val res = repo.reportUser(userId, reason)
+            _state.value = _state.value.copy(
+                statusMessage = res.exceptionOrNull()?.message ?: "Report submitted. Thank you."
+            )
+        }
+    }
+
+    fun logScreenshotTaken(convId: String) {
+        viewModelScope.launch {
+            val me = _state.value.profile?.username ?: "A participant"
+            repo.sendMessage(convId, "@$me took a screenshot in this Restricted Chat.")
+            refreshMessages(convId)
+        }
+    }
+
+    fun setChatLockPin(pin: String) {
+        repo.setChatLockPin(pin)
+        _state.value = _state.value.copy(hasChatLockPin = true, statusMessage = "Chat Lock PIN saved.")
+    }
+
+    fun verifyChatLockPin(pin: String): Boolean = repo.verifyChatLockPin(pin)
+
+    fun resetChatLockPinWithPassword(accountPassword: String, newPin: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = repo.verifyAccountPassword(accountPassword)
+            if (res.getOrDefault(false)) {
+                repo.setChatLockPin(newPin)
+                _state.value = _state.value.copy(hasChatLockPin = true)
+                onResult(true, "Chat Lock PIN reset successfully.")
+            } else {
+                onResult(false, "Incorrect Spectre Social account password.")
+            }
+        }
+    }
+
+    fun toggleLockConversation(convId: String) {
+        val currentlyLocked = convId in repo.lockedConversationIds()
+        repo.setConversationLocked(convId, !currentlyLocked)
+        _state.value = _state.value.copy(
+            lockedConversationIds = repo.lockedConversationIds(),
+            statusMessage = if (!currentlyLocked) "Chat locked with PIN." else "Chat unlocked."
+        )
+    }
+
+    fun setChatTheme(convId: String, theme: String) {
+        repo.setChatTheme(convId, theme)
+        _state.value = _state.value.copy(activeChatTheme = theme, statusMessage = "Chat theme updated.")
+    }
+
+    fun isChatMuted(convId: String): Boolean = repo.isChatMuted(convId)
+    fun setChatMuted(convId: String, muted: Boolean) { repo.setChatMuted(convId, muted) }
+    fun isChatVibrate(convId: String): Boolean = repo.isChatVibrate(convId)
+    fun setChatVibrate(convId: String, vibrate: Boolean) { repo.setChatVibrate(convId, vibrate) }
+
+    fun submitFeedback(message: String) {
+        if (message.isBlank()) return
+        repo.logClientErrorAsync("user_feedback", "feedback", message.trim())
+        _state.value = _state.value.copy(statusMessage = "Feedback sent to the Spectre team.")
     }
 
     fun loadMomentEngagement(moment: MomentItem) {

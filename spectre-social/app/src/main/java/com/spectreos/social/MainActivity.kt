@@ -1,6 +1,7 @@
 package com.spectreos.social
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -15,8 +16,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -26,6 +29,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +37,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,6 +73,7 @@ import com.spectreos.social.ui.theme.*
 import kotlinx.coroutines.delay
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -74,7 +82,9 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
         window.statusBarColor = AndroidColor.rgb(5, 6, 8)
+        @Suppress("DEPRECATION")
         window.navigationBarColor = AndroidColor.rgb(5, 6, 8)
         setContent { SpectreSocialTheme { SpectreSocialApp() } }
     }
@@ -82,9 +92,34 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
+    val context = LocalContext.current
     val state by vm.state.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showCreateMoment by rememberSaveable { mutableStateOf(false) }
+    var showPeerProfile by rememberSaveable { mutableStateOf(false) }
+
+    // Chat Lock PIN state
+    var pendingUnlockConv by remember { mutableStateOf<ConversationItem?>(null) }
+    var pendingLockToggleConvId by remember { mutableStateOf<String?>(null) }
+
+    fun requestOpenConversation(conv: ConversationItem) {
+        if (conv.id in state.lockedConversationIds && state.hasChatLockPin) {
+            pendingUnlockConv = conv
+        } else {
+            vm.openConversation(conv)
+        }
+    }
+
+    fun requestToggleLock(convId: String) {
+        if (!state.hasChatLockPin && convId !in state.lockedConversationIds) {
+            pendingLockToggleConvId = convId
+        } else {
+            vm.toggleLockConversation(convId)
+        }
+    }
 
     Box(
         Modifier
@@ -97,16 +132,86 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                 state = state,
                 onActivate = vm::requestAccountReactivation,
                 onRefresh = vm::refreshAll,
-                onSignOut = { showProfile = false; vm.signOut() }
+                onSignOut = { showProfile = false; showSettings = false; vm.signOut() }
             )
+            showSettings -> SettingsHubScreen(
+                state = state,
+                onBack = { showSettings = false },
+                onPresenceChanged = vm::setPresenceVisible,
+                onReceiptsChanged = vm::setReadReceiptsVisible,
+                onChangeUsername = vm::changeUsername,
+                onChangeEmail = vm::updateEmail,
+                onChangePassword = vm::updatePassword,
+                onUnblock = vm::unblockUser,
+                onUnarchive = { vm.setConversationArchived(it, false) },
+                onSetChatLockPin = vm::setChatLockPin,
+                onClearCache = vm::clearLocalMediaCache,
+                onCheckUpdates = vm::checkForUpdates,
+                onSubmitFeedback = vm::submitFeedback,
+                onSetDormant = { showSettings = false; showProfile = false; vm.setAccountDormant() },
+                onRequestDeletion = { reason -> showSettings = false; showProfile = false; vm.requestAccountDeletion(reason) },
+                onSignOut = { showSettings = false; showProfile = false; vm.signOut() }
+            )
+            showProfile -> DedicatedProfileScreen(
+                state = state,
+                onBack = { showProfile = false },
+                onOpenSettings = { vm.loadBlockedUsers(); showSettings = true },
+                onUpdateProfile = vm::updateProfile,
+                onUploadPhoto = vm::uploadProfilePhoto
+            )
+            showNotifications -> NotificationsScreen(
+                notifications = state.notifications,
+                onBack = { showNotifications = false }
+            )
+            showCreateMoment -> CreateMomentScreen(
+                onBack = { showCreateMoment = false },
+                onPublish = vm::postMoment
+            )
+            state.activeConversation != null && showPeerProfile -> {
+                val active = state.activeConversation!!
+                PeerProfileScreen(
+                    conv = active,
+                    messages = state.messages,
+                    connections = state.connections,
+                    isLocked = active.id in state.lockedConversationIds,
+                    isMuted = vm.isChatMuted(active.id),
+                    isVibrate = vm.isChatVibrate(active.id),
+                    activeTheme = state.activeChatTheme,
+                    onBack = { showPeerProfile = false },
+                    onToggleMuteChat = { vm.setChatMuted(active.id, it) },
+                    onToggleVibrate = { vm.setChatVibrate(active.id, it) },
+                    onToggleMuteMoments = { active.peerId?.let(vm::toggleMuteMoments) },
+                    onSelectTheme = { vm.setChatTheme(active.id, it) },
+                    onSetExpiry = { vm.setChatExpiryForConversation(active, it) },
+                    onToggleLock = { requestToggleLock(active.id) },
+                    onToggleRestricted = { vm.setConversationRestricted(active, it) },
+                    onCreateGroup = { title, members -> showPeerProfile = false; vm.createGroup(title, members) },
+                    onShareChat = {
+                        val exported = state.messages.joinToString("\n") { m ->
+                            val who = if (m.senderId == state.profile?.id) "You" else active.title
+                            "$who: ${if (m.deletedForEveryone) "[Deleted]" else m.body}"
+                        }
+                        if (exported.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, exported)
+                                }, "Share chat"))
+                            }
+                        }
+                    },
+                    onReport = { reason -> active.peerId?.let { vm.reportUser(it, reason) } },
+                    onBlock = { active.peerId?.let { showPeerProfile = false; vm.blockUser(it) } }
+                )
+            }
             state.activeConversation != null -> {
                 val active = state.activeConversation!!
                 ChatThreadScreen(
                     conv = active,
                     state = state,
-                    onBack = vm::closeConversation,
-                    onRefresh = { vm.refreshMessages(active.id) },
-                    onExpiry = vm::setDisappearing,
+                    onBack = { showPeerProfile = false; vm.closeConversation() },
+                    onOpenPeerProfile = { showPeerProfile = true },
+                    onExpiry = { vm.setChatExpiryForConversation(active, it) },
                     onTyping = vm::setTyping,
                     onSend = vm::sendMessage,
                     onSendAttachment = vm::sendAttachment,
@@ -114,91 +219,96 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                     onDownload = vm::downloadAttachment,
                     onOpenGhost = vm::openGhostMedia,
                     onDeleteForMe = vm::deleteMessagesForMe,
-                    onDeleteForEveryone = vm::deleteMessageForEveryone
+                    onDeleteForEveryone = vm::deleteMessageForEveryone,
+                    onScreenshotDetected = { vm.logScreenshotTaken(active.id) }
                 )
             }
-            showProfile -> ProfileScreen(
-                state = state,
-                onBack = { showProfile = false },
-                onUpdate = vm::updateProfile,
-                onPhoto = vm::uploadProfilePhoto,
-                onPresenceChanged = vm::setPresenceVisible,
-                onReceiptsChanged = vm::setReadReceiptsVisible,
-                onChangeUsername = vm::changeUsername,
-                onChangeEmail = vm::updateEmail,
-                onChangePassword = vm::updatePassword,
-                onUnblock = vm::unblockUser,
-                onClearCache = vm::clearLocalMediaCache,
-                onCheckUpdates = vm::checkForUpdates,
-                onSetDormant = { showProfile = false; vm.setAccountDormant() },
-                onRequestDeletion = { reason -> showProfile = false; vm.requestAccountDeletion(reason) },
-                onSignOut = { showProfile = false; vm.signOut() }
-            )
             else -> {
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    topBar = { SocialTopBar(state) { showProfile = true; vm.loadBlockedUsers() } },
-                    bottomBar = {
-                        NavigationBar(containerColor = Color(0xE80B0D12), tonalElevation = 0.dp) {
-                            val labels = listOf("Chats", "Moments", "People")
-                            val icons = listOf(Icons.Default.ChatBubbleOutline, Icons.Default.Timelapse, Icons.Default.People)
-                            labels.forEachIndexed { i, label ->
-                                NavigationBarItem(
-                                    selected = selectedTab == i,
-                                    onClick = { selectedTab = i; if (i < 2) vm.refreshAll() },
-                                    icon = { Icon(icons[i], label) },
-                                    label = { Text(label) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MetallicGold, selectedTextColor = SoftGold,
-                                        indicatorColor = MetallicGold.copy(alpha = .14f),
-                                        unselectedIconColor = TextMuted, unselectedTextColor = TextMuted
-                                    )
+                Box(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize()) {
+                        SocialTopBar(
+                            state = state,
+                            selectedTab = selectedTab,
+                            onProfile = { showProfile = true },
+                            onNotifications = { vm.loadNotifications(); showNotifications = true }
+                        )
+                        Box(Modifier.weight(1f)) {
+                            when (selectedTab) {
+                                0 -> ChatsScreen(
+                                    state = state,
+                                    onOpen = ::requestOpenConversation,
+                                    onTogglePin = vm::togglePinConversation,
+                                    onSetUnread = vm::setConversationUnread,
+                                    onSetArchived = vm::setConversationArchived,
+                                    onToggleLock = { requestToggleLock(it.id) },
+                                    onClear = vm::clearConversation,
+                                    onDelete = vm::deleteConversation,
+                                    onBlock = vm::blockUser
+                                )
+                                1 -> MomentsScreen(
+                                    state = state,
+                                    onCreateMoment = { showCreateMoment = true },
+                                    onDelete = vm::deleteMoment,
+                                    onMuteUser = vm::toggleMuteMoments,
+                                    onLike = vm::toggleMomentLike,
+                                    onSeen = vm::recordMomentView,
+                                    onDownload = vm::downloadMoment,
+                                    onEngagement = vm::loadMomentEngagement,
+                                    onCloseEngagement = vm::closeMomentEngagement,
+                                    onReply = vm::replyToMoment,
+                                    onOpenComments = vm::openMomentComments,
+                                    onCloseComments = vm::closeMomentComments,
+                                    onAddComment = vm::addMomentComment,
+                                    onToggleCommentLike = vm::toggleCommentLike,
+                                    onToggleCommentHidden = vm::toggleCommentHidden,
+                                    onDeleteComment = vm::deleteMomentComment
+                                )
+                                else -> ConnectionsScreen(
+                                    state = state,
+                                    onSearch = vm::searchUsers,
+                                    onConnect = vm::requestConnection,
+                                    onStart = vm::startChatWith,
+                                    onRespond = vm::respondConnection
                                 )
                             }
                         }
                     }
-                ) { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding)) {
-                        when (selectedTab) {
-                            0 -> ChatsScreen(
-                                state = state,
-                                onOpen = vm::openConversation,
-                                onTogglePin = vm::togglePinConversation,
-                                onSetUnread = vm::setConversationUnread,
-                                onClear = vm::clearConversation,
-                                onDelete = vm::deleteConversation,
-                                onBlock = vm::blockUser
-                            )
-                            1 -> MomentsScreen(
-                                state = state,
-                                onPost = vm::postMoment,
-                                onDelete = vm::deleteMoment,
-                                onLike = vm::toggleMomentLike,
-                                onSeen = vm::recordMomentView,
-                                onDownload = vm::downloadMoment,
-                                onEngagement = vm::loadMomentEngagement,
-                                onCloseEngagement = vm::closeMomentEngagement,
-                                onReply = vm::replyToMoment,
-                                onOpenComments = vm::openMomentComments,
-                                onCloseComments = vm::closeMomentComments,
-                                onAddComment = vm::addMomentComment,
-                                onToggleCommentLike = vm::toggleCommentLike,
-                                onToggleCommentHidden = vm::toggleCommentHidden,
-                                onDeleteComment = vm::deleteMomentComment
-                            )
-                            else -> ConnectionsScreen(
-                                state = state,
-                                onSearch = vm::searchUsers,
-                                onConnect = vm::requestConnection,
-                                onStart = vm::startChatWith,
-                                onRespond = vm::respondConnection
-                            )
-                        }
-                    }
+
+                    // Floating transparent Liquid Glass navigation pill
+                    FloatingGlassNavBar(
+                        selectedTab = selectedTab,
+                        onSelect = { i -> selectedTab = i; vm.refreshAll() },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp, start = 28.dp, end = 28.dp)
+                    )
                 }
             }
         }
 
+        // Dialogs & overlays
+        pendingUnlockConv?.let { lockedConv ->
+            ChatLockPinDialog(
+                isSettingNew = false,
+                onDismiss = { pendingUnlockConv = null },
+                onSubmitPin = { pin ->
+                    val ok = vm.verifyChatLockPin(pin)
+                    if (ok) vm.openConversation(lockedConv)
+                    ok
+                },
+                onResetWithPassword = vm::resetChatLockPinWithPassword
+            )
+        }
+        pendingLockToggleConvId?.let { targetConvId ->
+            ChatLockPinDialog(
+                isSettingNew = true,
+                onDismiss = { pendingLockToggleConvId = null },
+                onSubmitPin = { pin ->
+                    vm.setChatLockPin(pin)
+                    vm.toggleLockConversation(targetConvId)
+                    true
+                },
+                onResetWithPassword = vm::resetChatLockPinWithPassword
+            )
+        }
         state.activeGhostMedia?.let { ghost ->
             GhostModeViewerDialog(active = ghost, onClose = vm::closeGhostMedia)
         }
@@ -214,17 +324,86 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
 }
 
 @Composable
-private fun SocialTopBar(state: SocialUiState, onProfile: () -> Unit) {
+private fun FloatingGlassNavBar(
+    selectedTab: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val items = listOf(
+        "Chats" to Icons.Default.ChatBubbleOutline,
+        "Moments" to Icons.Default.Timelapse,
+        "People" to Icons.Default.People
+    )
+    Surface(
+        modifier = modifier.shadow(16.dp, RoundedCornerShape(30.dp)),
+        shape = RoundedCornerShape(30.dp),
+        color = Color(0xCC0D0E13),
+        border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), MetallicGold.copy(alpha = 0.35f), Color.White.copy(alpha = 0.08f))))
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { i, (label, icon) ->
+                val selected = selectedTab == i
+                Surface(
+                    onClick = { onSelect(i) },
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (selected) MetallicGold.copy(alpha = 0.18f) else Color.Transparent,
+                    border = if (selected) BorderStroke(1.dp, MetallicGold.copy(alpha = 0.45f)) else null
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(icon, label, tint = if (selected) MetallicGold else TextMuted, modifier = Modifier.size(20.dp))
+                        AnimatedVisibility(visible = selected, enter = fadeIn(), exit = fadeOut()) {
+                            Text(label, color = SoftGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialTopBar(
+    state: SocialUiState,
+    selectedTab: Int,
+    onProfile: () -> Unit,
+    onNotifications: () -> Unit
+) {
     Row(
-        Modifier.fillMaxWidth().background(Color(0xD907080B)).padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color(0xEE08090C), Color(0x9908090C))))
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Image(painterResource(R.drawable.spectre_logo), "Spectre", Modifier.size(34.dp))
-            Text("Spectre Social", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Image(painterResource(R.drawable.spectre_logo), "Spectre", Modifier.size(32.dp))
+            Text("Spectre Social", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, letterSpacing = 0.3.sp)
         }
-        Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onProfile)) {
-            UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 38.dp)
+        when (selectedTab) {
+            0 -> Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onProfile)
+            ) {
+                UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 38.dp)
+            }
+            2 -> IconButton(
+                onClick = onNotifications,
+                modifier = Modifier.size(38.dp).background(Color.White.copy(alpha = 0.06f), CircleShape)
+            ) {
+                Icon(Icons.Default.Notifications, "Notifications", tint = MetallicGold, modifier = Modifier.size(20.dp))
+            }
+            else -> Spacer(Modifier.size(38.dp))
         }
     }
 }
@@ -280,14 +459,12 @@ private fun AuthScreen(
                             username = clean
                             onCheckUsername(clean)
                         },
-                        "Username", leading = "@",
-                        supporting = userHint
+                        "Username", leading = "@", supporting = userHint
                     )
                     SpectreField(displayName, { displayName = it.take(48) }, "Display name")
                 }
                 SpectreField(
-                    emailOrUsername,
-                    { emailOrUsername = it },
+                    emailOrUsername, { emailOrUsername = it },
                     if (creating) "Email address" else "Username or email",
                     keyboard = if (creating) KeyboardType.Email else KeyboardType.Text
                 )
@@ -336,95 +513,97 @@ private fun ChatsScreen(
     onOpen: (ConversationItem) -> Unit,
     onTogglePin: (ConversationItem) -> Unit,
     onSetUnread: (ConversationItem, Boolean) -> Unit,
+    onSetArchived: (ConversationItem, Boolean) -> Unit,
+    onToggleLock: (ConversationItem) -> Unit,
     onClear: (ConversationItem) -> Unit,
     onDelete: (ConversationItem) -> Unit,
     onBlock: (String) -> Unit
 ) {
-    var menuConvId by remember { mutableStateOf<String?>(null) }
+    var sheetConv by remember { mutableStateOf<ConversationItem?>(null) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+
+    val activeChats = remember(state.conversations) { state.conversations.filterNot { it.isArchived } }
+    val archivedChats = remember(state.conversations) { state.conversations.filter { it.isArchived } }
+    val displayed = if (showArchived) archivedChats else activeChats
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 12.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                 Column {
-                    Text("Chats", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Your private Spectre conversations.", color = TextMuted, fontSize = 13.sp)
+                    Text(if (showArchived) "Archived" else "Chats", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (showArchived) "Hidden conversations." else "Your private Spectre conversations.", color = TextMuted, fontSize = 13.sp)
                 }
-                Text("${state.conversations.size} chats", color = TextMuted, fontSize = 12.sp)
+                if (archivedChats.isNotEmpty() || showArchived) {
+                    TextButton(onClick = { showArchived = !showArchived }) {
+                        Icon(Icons.Default.Archive, null, tint = MetallicGold, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (showArchived) "Back to chats" else "Archived (${archivedChats.size})", color = SoftGold, fontSize = 12.sp)
+                    }
+                }
             }
         }
         if (state.statusMessage.isNotBlank()) item { StatusMessage(state.statusMessage) }
-        if (state.conversations.isEmpty()) item {
+        if (displayed.isEmpty()) item {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.ChatBubbleOutline, null, tint = MetallicGold, modifier = Modifier.size(32.dp))
                     Spacer(Modifier.height(9.dp))
-                    Text("No conversations yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                    Text("Open People and tap + to add connections and start chatting.", color = TextMuted, fontSize = 12.sp)
+                    Text(if (showArchived) "No archived chats" else "No conversations yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (showArchived) "Chats you archive will stay hidden here." else "Open People and tap + to add connections and start chatting.",
+                        color = TextMuted, fontSize = 12.sp
+                    )
                 }
             }
-        } else items(state.conversations, key = { it.id }) { conv ->
-            Box {
-                GlassPanel(
-                    Modifier.fillMaxWidth().combinedClickable(
-                        onClick = { onOpen(conv) },
-                        onLongClick = { menuConvId = conv.id }
-                    )
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        UserAvatar(conv.peerAvatarUrl, conv.title.removePrefix("@"), 46.dp)
-                        Spacer(Modifier.width(11.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(conv.title, color = if (conv.peerUnavailable) TextMuted else TextPrimary, fontWeight = FontWeight.SemiBold)
-                                if (conv.isPinned) Icon(Icons.Default.PushPin, "Pinned", tint = MetallicGold, modifier = Modifier.size(14.dp))
-                                if (conv.markedUnread) Box(Modifier.size(8.dp).clip(CircleShape).background(MetallicGold))
-                            }
-                            Text(
-                                conv.lastMessage.ifBlank { if (conv.isPrivateMode) "Private chat · disappearing messages" else "Spectre conversation" },
-                                color = TextMuted, fontSize = 12.sp, maxLines = 1
-                            )
+        } else items(displayed, key = { it.id }) { conv ->
+            val isLocked = conv.id in state.lockedConversationIds
+            GlassPanel(
+                Modifier.fillMaxWidth().combinedClickable(
+                    onClick = { onOpen(conv) },
+                    onLongClick = { sheetConv = conv }
+                )
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    UserAvatar(conv.peerAvatarUrl, conv.title.removePrefix("@"), 46.dp)
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(conv.title, color = if (conv.peerUnavailable) TextMuted else TextPrimary, fontWeight = FontWeight.SemiBold)
+                            if (conv.isPinned) Icon(Icons.Default.PushPin, "Pinned", tint = MetallicGold, modifier = Modifier.size(14.dp))
+                            if (isLocked) Icon(Icons.Default.Lock, "Locked", tint = SoftGold, modifier = Modifier.size(14.dp))
+                            if (conv.markedUnread) Box(Modifier.size(8.dp).clip(CircleShape).background(MetallicGold))
                         }
-                        if (conv.isPrivateMode) Icon(Icons.Default.Lock, null, tint = MetallicGold, modifier = Modifier.size(16.dp))
-                        IconButton(onClick = { menuConvId = conv.id }) {
-                            Icon(Icons.Default.MoreVert, "Chat options", tint = TextMuted, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-                DropdownMenu(expanded = menuConvId == conv.id, onDismissRequest = { menuConvId = null }) {
-                    DropdownMenuItem(
-                        text = { Text(if (conv.isPinned) "Unpin chat" else "Pin chat (max 3)") },
-                        leadingIcon = { Icon(Icons.Default.PushPin, null) },
-                        onClick = { onTogglePin(conv); menuConvId = null }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (conv.markedUnread) "Mark as read" else "Mark as unread") },
-                        leadingIcon = { Icon(Icons.Default.MarkChatUnread, null) },
-                        onClick = { onSetUnread(conv, !conv.markedUnread); menuConvId = null }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Clear chat") },
-                        leadingIcon = { Icon(Icons.Default.CleaningServices, null) },
-                        onClick = { onClear(conv); menuConvId = null }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete chat") },
-                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = DangerRed) },
-                        onClick = { onDelete(conv); menuConvId = null }
-                    )
-                    if (conv.peerId != null && !conv.isGroup) {
-                        DropdownMenuItem(
-                            text = { Text("Block user", color = DangerRed) },
-                            leadingIcon = { Icon(Icons.Default.Block, null, tint = DangerRed) },
-                            onClick = { onBlock(conv.peerId); menuConvId = null }
+                        Text(
+                            if (isLocked) "Locked chat · Tap to unlock with PIN"
+                            else conv.lastMessage.ifBlank { if (conv.isGroup) "Spectre Group" else "Spectre conversation" },
+                            color = TextMuted, fontSize = 12.sp, maxLines = 1
                         )
+                    }
+                    IconButton(onClick = { sheetConv = conv }) {
+                        Icon(Icons.Default.MoreVert, "Chat options", tint = TextMuted, modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
+    }
+
+    sheetConv?.let { target ->
+        ChatOptionsBottomSheet(
+            conv = target,
+            isLocked = target.id in state.lockedConversationIds,
+            onDismiss = { sheetConv = null },
+            onPin = { onTogglePin(target) },
+            onUnread = { onSetUnread(target, !target.markedUnread) },
+            onArchive = { onSetArchived(target, !target.isArchived) },
+            onLock = { onToggleLock(target) },
+            onClear = { onClear(target) },
+            onDelete = { onDelete(target) },
+            onBlock = { target.peerId?.let(onBlock) }
+        )
     }
 }
 
@@ -442,7 +621,7 @@ private fun ConnectionsScreen(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 88.dp),
+            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 12.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             item {
@@ -495,10 +674,8 @@ private fun ConnectionsScreen(
             containerColor = MetallicGold,
             contentColor = MatteBlack,
             shape = CircleShape,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
-        ) {
-            Icon(Icons.Default.PersonAdd, "Add people")
-        }
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 92.dp)
+        ) { Icon(Icons.Default.PersonAdd, "Add people") }
     }
 
     if (showAddDialog) {
@@ -510,28 +687,18 @@ private fun ConnectionsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it; onSearch(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
+                        value = search, onValueChange = { search = it; onSearch(it) },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, null, tint = MetallicGold) },
-                        placeholder = { Text("Search by username...", color = TextMuted) },
-                        colors = fieldColors()
+                        placeholder = { Text("Search by username...", color = TextMuted) }, colors = fieldColors()
                     )
                     if (search.isNotBlank()) {
                         when {
                             state.loading && state.searchResults.isEmpty() -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = MetallicGold, trackColor = ObsidianCard)
-                            state.searchResults.isEmpty() -> Text(
-                                "No users found for @${search.trim().removePrefix("@")}.",
-                                color = TextMuted, fontSize = 12.sp
-                            )
+                            state.searchResults.isEmpty() -> Text("No users found for @${search.trim().removePrefix("@")}.", color = TextMuted, fontSize = 12.sp)
                             else -> LazyColumn(Modifier.heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(state.searchResults, key = { it.id }) { person ->
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(9.dp)
-                                    ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                         UserAvatar(person.avatarUrl, person.displayName.ifBlank { person.username }, 38.dp)
                                         Column(Modifier.weight(1f)) {
                                             Text(person.displayName.ifBlank { person.username }, color = TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
@@ -552,11 +719,7 @@ private fun ConnectionsScreen(
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showAddDialog = false; search = ""; onSearch("") }) {
-                    Text("Done", color = MetallicGold)
-                }
-            }
+            confirmButton = { TextButton(onClick = { showAddDialog = false; search = ""; onSearch("") }) { Text("Done", color = MetallicGold) } }
         )
     }
 }
@@ -567,7 +730,7 @@ private fun ChatThreadScreen(
     conv: ConversationItem,
     state: SocialUiState,
     onBack: () -> Unit,
-    onRefresh: () -> Unit,
+    onOpenPeerProfile: () -> Unit,
     onExpiry: (Int?) -> Unit,
     onTyping: (Boolean) -> Unit,
     onSend: (String, String?, String?) -> Unit,
@@ -576,7 +739,8 @@ private fun ChatThreadScreen(
     onDownload: (ChatMessage, Boolean) -> Unit,
     onOpenGhost: (ChatMessage) -> Unit,
     onDeleteForMe: (List<String>) -> Unit,
-    onDeleteForEveryone: (ChatMessage) -> Unit
+    onDeleteForEveryone: (ChatMessage) -> Unit,
+    onScreenshotDetected: () -> Unit
 ) {
     val context = LocalContext.current
     var draft by rememberSaveable(conv.id) { mutableStateOf("") }
@@ -588,6 +752,20 @@ private fun ChatThreadScreen(
     var scheduledIso by remember { mutableStateOf<String?>(null) }
     var showSchedulePicker by remember { mutableStateOf(false) }
     var deleteDialogMsg by remember { mutableStateOf<ChatMessage?>(null) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    // Screenshot detection for Restricted Chat (Android 14+)
+    DisposableEffect(conv.id, conv.isRestricted) {
+        val act = context as? Activity
+        if (conv.isRestricted && act != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val cb = Activity.ScreenCaptureCallback { onScreenshotDetected() }
+            runCatching { act.registerScreenCaptureCallback(context.mainExecutor, cb) }
+            onDispose { runCatching { act.unregisterScreenCaptureCallback(cb) } }
+        } else {
+            onDispose { }
+        }
+    }
 
     // Voice note recording state
     var isRecording by remember { mutableStateOf(false) }
@@ -597,10 +775,7 @@ private fun ChatThreadScreen(
 
     LaunchedEffect(isRecording) {
         recordSeconds = 0
-        while (isRecording) {
-            delay(1000)
-            recordSeconds++
-        }
+        while (isRecording) { delay(1000); recordSeconds++ }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -625,27 +800,18 @@ private fun ChatThreadScreen(
             recorder = rec
             recordingFile = outFile
             isRecording = true
-        }.onFailure {
-            runCatching { rec.release() }
-            isRecording = false
-        }
+        }.onFailure { runCatching { rec.release() }; isRecording = false }
     }
 
     fun stopRecordingVoice(send: Boolean) {
-        val rec = recorder
-        val file = recordingFile
-        recorder = null
-        recordingFile = null
-        isRecording = false
-        runCatching { rec?.stop() }
-        runCatching { rec?.release() }
+        val rec = recorder; val file = recordingFile
+        recorder = null; recordingFile = null; isRecording = false
+        runCatching { rec?.stop() }; runCatching { rec?.release() }
         if (send && file != null && file.exists() && file.length() > 0) {
             val bytes = runCatching { file.readBytes() }.getOrNull()
             if (bytes != null) {
                 onSendAttachment("voice_${System.currentTimeMillis()}.m4a", "audio/mp4", bytes, replyTo?.id, ghostModeNext, scheduledIso)
-                ghostModeNext = false
-                scheduledIso = null
-                replyTo = null
+                ghostModeNext = false; scheduledIso = null; replyTo = null
             }
         }
         runCatching { file?.delete() }
@@ -654,7 +820,6 @@ private fun ChatThreadScreen(
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecordingVoice()
     }
-
     val list = rememberLazyListState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -667,13 +832,38 @@ private fun ChatThreadScreen(
             val data = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             if (data != null) {
                 onSendAttachment(name, mime, data, replyTo?.id, ghostModeNext, scheduledIso)
-                ghostModeNext = false
-                scheduledIso = null
-                replyTo = null
+                ghostModeNext = false; scheduledIso = null; replyTo = null
             }
         }
     }
-    LaunchedEffect(state.messages.size) { if (state.messages.isNotEmpty()) list.animateScrollToItem(state.messages.lastIndex) }
+
+    val displayedMessages = remember(state.messages, searchQuery) {
+        if (searchQuery.isBlank()) state.messages
+        else state.messages.filter { it.body.contains(searchQuery, ignoreCase = true) }
+    }
+    LaunchedEffect(displayedMessages.size) { if (displayedMessages.isNotEmpty() && searchQuery.isBlank()) list.animateScrollToItem(displayedMessages.lastIndex) }
+
+    val themeBrush = remember(state.activeChatTheme) {
+        when (state.activeChatTheme) {
+            "gold" -> Brush.verticalGradient(listOf(Color(0xFF1F160A), Color(0xFF0A0908)))
+            "midnight" -> Brush.verticalGradient(listOf(Color(0xFF0B101D), Color(0xFF05070C)))
+            "onyx" -> Brush.verticalGradient(listOf(Color(0xFF111111), Color(0xFF040404)))
+            else -> Brush.verticalGradient(listOf(Color(0xFF14110C), MatteBlack))
+        }
+    }
+
+    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val dateFmt = remember { DateTimeFormatter.ofPattern("MMM d, yyyy") }
+
+    fun dayLabelFor(iso: String): String {
+        val ld = runCatching { Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull() ?: return ""
+        val today = LocalDate.now()
+        return when (ld) {
+            today -> "Today"
+            today.minusDays(1) -> "Yesterday"
+            else -> ld.format(dateFmt)
+        }
+    }
 
     fun formatMessagesForExport(msgs: List<ChatMessage>): String {
         return msgs.joinToString("\n") { m ->
@@ -694,7 +884,7 @@ private fun ChatThreadScreen(
     }
 
     fun shareText(text: String, title: String) {
-        if (text.isBlank()) return
+        if (text.isBlank() || conv.isRestricted) return
         runCatching {
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -703,9 +893,8 @@ private fun ChatThreadScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().background(themeBrush).imePadding()) {
         if (selectedIds.isNotEmpty()) {
-            // Multi-select action bar
             Row(
                 Modifier.fillMaxWidth().background(Color(0xF0151412)).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -716,81 +905,106 @@ private fun ChatThreadScreen(
                     selectedIds = if (selectedIds.size == state.messages.size) emptySet() else state.messages.map { it.id }.toSet()
                 }) { Text(if (selectedIds.size == state.messages.size) "None" else "All", color = TextPrimary, fontSize = 12.sp) }
                 IconButton(onClick = {
-                    val chosen = state.messages.filter { it.id in selectedIds }
-                    copyToClipboard(formatMessagesForExport(chosen))
+                    copyToClipboard(formatMessagesForExport(state.messages.filter { it.id in selectedIds }))
                     selectedIds = emptySet()
                 }) { Icon(Icons.Default.ContentCopy, "Copy selected", tint = MetallicGold) }
-                IconButton(onClick = {
-                    val chosen = state.messages.filter { it.id in selectedIds }
-                    shareText(formatMessagesForExport(chosen), "Share Spectre messages")
-                    selectedIds = emptySet()
-                }) { Icon(Icons.Default.Share, "Share selected", tint = MetallicGold) }
+                if (!conv.isRestricted) {
+                    IconButton(onClick = {
+                        shareText(formatMessagesForExport(state.messages.filter { it.id in selectedIds }), "Share Spectre messages")
+                        selectedIds = emptySet()
+                    }) { Icon(Icons.Default.Share, "Share selected", tint = MetallicGold) }
+                }
                 IconButton(onClick = {
                     onDeleteForMe(selectedIds.toList())
                     selectedIds = emptySet()
                 }) { Icon(Icons.Default.Delete, "Delete for me", tint = DangerRed) }
             }
         } else {
-            Row(Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = TextPrimary) }
-                UserAvatar(conv.peerAvatarUrl, conv.title, 38.dp)
-                Spacer(Modifier.width(9.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(conv.title, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (conv.peerUnavailable) "User unavailable"
-                        else if (state.peerTyping) "Typing..."
-                        else activityLabel(state.peerPresence),
-                        color = if (state.peerTyping || state.peerPresence?.isOnline == true) Color(0xFF8EE3A1) else TextMuted,
-                        fontSize = 11.sp
-                    )
+            Row(Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpenPeerProfile).padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    UserAvatar(conv.peerAvatarUrl, conv.title, 38.dp)
+                    Spacer(Modifier.width(9.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(conv.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            if (conv.isRestricted) Icon(Icons.Default.Shield, "Restricted", tint = MetallicGold, modifier = Modifier.size(14.dp))
+                        }
+                        Text(
+                            if (conv.peerUnavailable) "User unavailable"
+                            else if (state.peerTyping) "Typing..."
+                            else activityLabel(state.peerPresence),
+                            color = if (state.peerTyping || state.peerPresence?.isOnline == true) Color(0xFF8EE3A1) else TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
-                IconButton(onClick = {
-                    shareText(formatMessagesForExport(state.messages), "Share chat with ${conv.title}")
-                }) { Icon(Icons.Default.Share, "Share chat", tint = TextMuted) }
-                IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Sync", tint = MetallicGold) }
+                IconButton(onClick = { showSearchBar = !showSearchBar; if (!showSearchBar) searchQuery = "" }) {
+                    Icon(Icons.Default.Search, "Search messages", tint = if (showSearchBar) MetallicGold else TextMuted)
+                }
                 TextButton(onClick = { onExpiry(when (state.disappearingSeconds) { null -> 300; 300 -> 3600; 3600 -> 86400; else -> null }) }) {
                     Text(
-                        when (state.disappearingSeconds) {
-                            300 -> "5m"
-                            3600 -> "1h"
-                            86400 -> "24h"
-                            else -> "Timer"
-                        },
+                        when (state.disappearingSeconds) { 300 -> "5m"; 3600 -> "1h"; 86400 -> "24h"; else -> "Timer" },
                         color = SoftGold, fontSize = 12.sp
                     )
                 }
             }
         }
 
-        if (state.statusMessage.isNotBlank()) StatusMessage(state.statusMessage, Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+        AnimatedVisibility(visible = showSearchBar) {
+            OutlinedTextField(
+                value = searchQuery, onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                placeholder = { Text("Search messages in this chat...", color = TextMuted, fontSize = 13.sp) },
+                singleLine = true, colors = fieldColors()
+            )
+        }
+
+        if (state.statusMessage.isNotBlank()) StatusMessage(state.statusMessage, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
 
         LazyColumn(
             state = list, modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (state.messages.isEmpty()) item {
+            if (displayedMessages.isEmpty()) item {
                 GlassPanel(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("A new conversation", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                        Text("Send a message, voice note, or Ghost Mode photo to get started.", color = TextMuted, fontSize = 12.sp)
+                        Text(if (searchQuery.isNotBlank()) "No matching messages" else "A new conversation", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(if (searchQuery.isNotBlank()) "Try a different keyword." else "Send a message, voice note, or Ghost Mode photo.", color = TextMuted, fontSize = 12.sp)
                     }
                 }
             }
-            items(state.messages, key = { it.id }) { msg ->
+            itemsIndexed(displayedMessages, key = { _, m -> m.id }) { idx, msg ->
+                val curDay = dayLabelFor(msg.createdAt)
+                val prevDay = if (idx > 0) dayLabelFor(displayedMessages[idx - 1].createdAt) else ""
+                if (curDay.isNotBlank() && curDay != prevDay) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        Surface(
+                            color = Color(0xCC161820),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                        ) {
+                            Text(curDay, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+
                 val mine = msg.senderId == state.profile?.id
                 val isSelected = msg.id in selectedIds
                 val quoted = state.messages.firstOrNull { it.id == msg.replyToId }
                 val canEdit = mine && !msg.deletedForEveryone && msg.attachment == null && runCatching {
                     Instant.parse(msg.createdAt).plusSeconds(30 * 60).isAfter(Instant.now())
                 }.getOrDefault(false)
-                val canDeleteForEveryone = mine && !msg.deletedForEveryone && runCatching {
-                    Instant.parse(msg.createdAt).plusSeconds(7L * 24 * 3600).isAfter(Instant.now())
-                }.getOrDefault(false)
                 val isScheduledPending = msg.scheduledFor != null && runCatching {
                     Instant.parse(msg.scheduledFor).isAfter(Instant.now())
                 }.getOrDefault(false)
+                val timeTag = remember(msg.createdAt) {
+                    runCatching { Instant.parse(msg.createdAt).atZone(ZoneId.systemDefault()).format(timeFmt) }.getOrDefault("")
+                }
 
                 Row(
                     Modifier
@@ -800,31 +1014,26 @@ private fun ChatThreadScreen(
                 ) {
                     Box {
                         Surface(
-                            color = if (mine) MetallicGold.copy(alpha = .17f) else Color(0xB21B1E24),
+                            color = if (mine) MetallicGold.copy(alpha = .17f) else Color(0xCC181B22),
                             shape = RoundedCornerShape(18.dp, 18.dp, if (mine) 5.dp else 18.dp, if (mine) 18.dp else 5.dp),
                             border = BorderStroke(
                                 1.dp,
                                 if (isSelected) MetallicGold else if (mine) MetallicGold.copy(alpha = .34f) else Color.White.copy(alpha = .08f)
                             ),
-                            modifier = Modifier.widthIn(max = 320.dp).combinedClickable(
+                            modifier = Modifier.widthIn(max = 315.dp).combinedClickable(
                                 onClick = {
-                                    if (selectedIds.isNotEmpty()) {
-                                        selectedIds = if (isSelected) selectedIds - msg.id else selectedIds + msg.id
-                                    } else {
-                                        menuMessage = msg.id
-                                    }
+                                    if (selectedIds.isNotEmpty()) selectedIds = if (isSelected) selectedIds - msg.id else selectedIds + msg.id
+                                    else menuMessage = msg.id
                                 },
-                                onLongClick = {
-                                    selectedIds = selectedIds + msg.id
-                                }
+                                onLongClick = { selectedIds = selectedIds + msg.id }
                             )
                         ) {
                             Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                                 if (quoted != null) {
-                                    Surface(color = Color.Black.copy(alpha = .18f), shape = RoundedCornerShape(8.dp)) {
+                                    Surface(color = Color.Black.copy(alpha = .24f), shape = RoundedCornerShape(8.dp)) {
                                         Text(
-                                            "Replying to ${if (quoted.senderId == state.profile?.id) "You" else conv.title}: ${quoted.attachment?.fileName ?: quoted.body}",
-                                            Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = SoftGold, fontSize = 11.sp, maxLines = 1
+                                            "${if (quoted.senderId == state.profile?.id) "You" else conv.title}: ${quoted.attachment?.fileName ?: quoted.body}",
+                                            Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = SoftGold, fontSize = 11.sp, maxLines = 2
                                         )
                                     }
                                     Spacer(Modifier.height(6.dp))
@@ -835,33 +1044,16 @@ private fun ChatThreadScreen(
                                 } else {
                                     val attachment = msg.attachment
                                     if (attachment != null && msg.viewOnce) {
-                                        // Ghost Mode media bubble
                                         val consumed = state.profile?.id in msg.ghostConsumedBy || !attachment.remoteAvailable
                                         val isAudio = attachment.mimeType.startsWith("audio/")
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Icon(Icons.Default.VisibilityOff, null, tint = if (consumed) TextMuted else MetallicGold, modifier = Modifier.size(18.dp))
                                             Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    if (isAudio) "Ghost Mode voice note" else "Ghost Mode photo",
-                                                    color = if (consumed) TextMuted else SoftGold,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 13.sp
-                                                )
-                                                Text(
-                                                    when {
-                                                        consumed -> "Opened and permanently destroyed"
-                                                        mine -> "Sent in Ghost Mode"
-                                                        else -> "Tap Open to view once"
-                                                    },
-                                                    color = TextMuted,
-                                                    fontSize = 11.sp
-                                                )
+                                                Text(if (isAudio) "Ghost Mode voice note" else "Ghost Mode photo", color = if (consumed) TextMuted else SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                Text(when { consumed -> "Opened and destroyed"; mine -> "Sent in Ghost Mode"; else -> "Tap Open to view once" }, color = TextMuted, fontSize = 11.sp)
                                             }
                                             if (!mine && !consumed) {
-                                                TextButton(
-                                                    onClick = { onOpenGhost(msg) },
-                                                    enabled = state.downloadingMessageId != msg.id
-                                                ) {
+                                                TextButton(onClick = { onOpenGhost(msg) }, enabled = state.downloadingMessageId != msg.id) {
                                                     Text(if (state.downloadingMessageId == msg.id) "Opening..." else "Open", color = MetallicGold, fontSize = 12.sp)
                                                 }
                                             }
@@ -874,18 +1066,14 @@ private fun ChatThreadScreen(
                                             else -> null
                                         }
                                         if (imageModel != null) {
-                                            AsyncImage(
-                                                imageModel, "Image attachment",
-                                                Modifier.fillMaxWidth().heightIn(max = 250.dp).clip(RoundedCornerShape(12.dp)),
-                                                contentScale = ContentScale.Crop
-                                            )
+                                            AsyncImage(imageModel, "Image attachment", Modifier.fillMaxWidth().heightIn(max = 250.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
                                             Spacer(Modifier.height(6.dp))
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                             Icon(Icons.Default.AttachFile, null, tint = MetallicGold, modifier = Modifier.size(17.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(attachment.fileName, color = TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                                Text("${attachment.mimeType} · ${(attachment.sizeBytes / 1024).coerceAtLeast(1)} KB", color = TextMuted, fontSize = 10.sp)
+                                                Text("${(attachment.sizeBytes / 1024).coerceAtLeast(1)} KB", color = TextMuted, fontSize = 10.sp)
                                             }
                                         }
                                         val audioSource = when {
@@ -893,43 +1081,34 @@ private fun ChatThreadScreen(
                                             attachment.mimeType.startsWith("audio/") && attachment.signedUrl.isNotBlank() -> attachment.signedUrl
                                             else -> null
                                         }
-                                        if (audioSource != null) {
-                                            AudioAttachmentPlayer(audioSource)
-                                        }
+                                        if (audioSource != null) AudioAttachmentPlayer(audioSource)
                                         when {
                                             !mine && attachment.remoteAvailable -> {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    TextButton(
-                                                        onClick = { onDownload(msg, false) },
-                                                        enabled = state.downloadingMessageId != msg.id
-                                                    ) {
+                                                    TextButton(onClick = { onDownload(msg, false) }, enabled = state.downloadingMessageId != msg.id) {
                                                         Icon(Icons.Default.Download, null, tint = MetallicGold, modifier = Modifier.size(15.dp))
                                                         Spacer(Modifier.width(4.dp))
                                                         Text(if (state.downloadingMessageId == msg.id) "Downloading..." else "Download", color = SoftGold, fontSize = 11.sp)
                                                     }
-                                                    TextButton(
-                                                        onClick = { onDownload(msg, true) },
-                                                        enabled = state.downloadingMessageId != msg.id
-                                                    ) {
-                                                        Text("Save to phone", color = TextMuted, fontSize = 11.sp)
+                                                    if (!conv.isRestricted) {
+                                                        TextButton(onClick = { onDownload(msg, true) }, enabled = state.downloadingMessageId != msg.id) {
+                                                            Text("Save to phone", color = TextMuted, fontSize = 11.sp)
+                                                        }
                                                     }
                                                 }
                                             }
                                             localFile != null -> {
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Text("Stored on this phone", color = TextMuted, fontSize = 10.sp)
-                                                    TextButton(onClick = { onDownload(msg, true) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                                                        Text("Save to Downloads", color = SoftGold, fontSize = 10.sp)
+                                                    Text("On this phone", color = TextMuted, fontSize = 10.sp)
+                                                    if (!conv.isRestricted) {
+                                                        TextButton(onClick = { onDownload(msg, true) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                                            Text("Save to Downloads", color = SoftGold, fontSize = 10.sp)
+                                                        }
                                                     }
                                                 }
                                             }
                                             !attachment.remoteAvailable -> {
-                                                Text(
-                                                    "Media unavailable on this device · Ask user to resend",
-                                                    color = SoftGold,
-                                                    fontSize = 11.sp,
-                                                    fontStyle = FontStyle.Italic
-                                                )
+                                                Text("Media unavailable on this device · Ask user to resend", color = SoftGold, fontSize = 11.sp, fontStyle = FontStyle.Italic)
                                             }
                                         }
                                     } else {
@@ -937,14 +1116,10 @@ private fun ChatThreadScreen(
                                     }
                                 }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    if (isScheduledPending && msg.scheduledFor != null) {
-                                        val pretty = runCatching {
-                                            LocalDateTime.ofInstant(Instant.parse(msg.scheduledFor), ZoneId.systemDefault())
-                                                .format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
-                                        }.getOrDefault("Scheduled")
-                                        Text("Scheduled · $pretty", color = MetallicGold, fontSize = 9.sp)
-                                    }
+                                Spacer(Modifier.height(3.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (timeTag.isNotBlank()) Text(timeTag, color = TextMuted.copy(alpha = 0.8f), fontSize = 9.sp)
+                                    if (isScheduledPending && msg.scheduledFor != null) Text("Scheduled", color = MetallicGold, fontSize = 9.sp)
                                     if (msg.editedAt != null && !msg.deletedForEveryone) Text("Edited", color = TextMuted, fontSize = 9.sp)
                                     if (msg.expiresAt != null) Text("Disappearing", color = SoftGold, fontSize = 9.sp)
                                     val latestMine = state.messages.lastOrNull { it.senderId == state.profile?.id }
@@ -961,7 +1136,7 @@ private fun ChatThreadScreen(
                         DropdownMenu(expanded = menuMessage == msg.id, onDismissRequest = { menuMessage = null }) {
                             if (!msg.deletedForEveryone) {
                                 DropdownMenuItem(
-                                    text = { Text("Reply") }, leadingIcon = { Icon(Icons.Default.Reply, null) },
+                                    text = { Text("Reply") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, null) },
                                     onClick = { replyTo = msg; editing = null; menuMessage = null }
                                 )
                                 DropdownMenuItem(
@@ -987,114 +1162,122 @@ private fun ChatThreadScreen(
             }
         }
 
-        // Active composer badges (Ghost Mode / Scheduled)
+        // Composer badges
         if (ghostModeNext || scheduledIso != null) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0xFF141310)).padding(horizontal = 12.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (ghostModeNext) {
-                    Text("Ghost Mode ON for next photo/voice", color = MetallicGold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                }
+                if (ghostModeNext) Text("Ghost Mode ON for next photo/voice", color = MetallicGold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 if (scheduledIso != null) {
                     val pretty = runCatching {
-                        LocalDateTime.ofInstant(Instant.parse(scheduledIso), ZoneId.systemDefault())
-                            .format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
+                        LocalDateTime.ofInstant(Instant.parse(scheduledIso), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
                     }.getOrDefault("Scheduled")
                     Text("Scheduled: $pretty", color = SoftGold, fontSize = 11.sp)
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { scheduledIso = null }, contentPadding = PaddingValues(0.dp)) {
-                        Text("Clear", color = TextMuted, fontSize = 11.sp)
-                    }
+                    TextButton(onClick = { scheduledIso = null }, contentPadding = PaddingValues(0.dp)) { Text("Clear", color = TextMuted, fontSize = 11.sp) }
                 }
             }
         }
 
+        // Polished floating-style chat composer
         if (isRecording) {
             Row(
-                Modifier.fillMaxWidth().background(Color(0xF018110B)).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxWidth().background(Color(0xF018110B)).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(Icons.Default.Mic, null, tint = DangerRed)
-                Text(
-                    if (ghostModeNext) "Recording Ghost voice note · ${recordSeconds}s" else "Recording voice note · ${recordSeconds}s",
-                    color = TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f)
-                )
+                Text(if (ghostModeNext) "Recording Ghost voice · ${recordSeconds}s" else "Recording voice note · ${recordSeconds}s", color = TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { stopRecordingVoice(send = false) }) { Text("Cancel", color = TextMuted) }
-                Button(
-                    onClick = { stopRecordingVoice(send = true) },
-                    colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
-                ) { Text("Send", fontWeight = FontWeight.SemiBold) }
+                Button(onClick = { stopRecordingVoice(send = true) }, colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)) {
+                    Text("Send", fontWeight = FontWeight.SemiBold)
+                }
             }
         } else {
-            Row(
-                Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 6.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                IconButton(onClick = { picker.launch("*/*") }, enabled = !state.sendingMessage, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.AttachFile, "Attach file", tint = MetallicGold, modifier = Modifier.size(20.dp))
-                }
-                IconButton(onClick = { ghostModeNext = !ghostModeNext }, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.VisibilityOff, "Toggle Ghost Mode", tint = if (ghostModeNext) MetallicGold else TextMuted, modifier = Modifier.size(20.dp))
-                }
-                IconButton(onClick = { showSchedulePicker = true }, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.Schedule, "Schedule message", tint = if (scheduledIso != null) MetallicGold else TextMuted, modifier = Modifier.size(20.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    val target = editing ?: replyTo
-                    if (target != null) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (editing != null) "Editing message" else "Replying to ${if (target.senderId == state.profile?.id) "yourself" else conv.title}",
-                                Modifier.weight(1f), color = SoftGold, fontSize = 10.sp
-                            )
-                            IconButton(onClick = { editing = null; replyTo = null; draft = "" }, modifier = Modifier.size(22.dp)) {
-                                Icon(Icons.Default.Close, "Cancel", tint = TextMuted, modifier = Modifier.size(14.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                val target = editing ?: replyTo
+                if (target != null) {
+                    Surface(
+                        Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xE615171E),
+                        border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.28f))
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (editing != null) "Editing message" else "Replying to ${if (target.senderId == state.profile?.id) "yourself" else conv.title}",
+                                    color = MetallicGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                                )
+                                Text(target.attachment?.fileName ?: target.body, color = TextMuted, fontSize = 12.sp, maxLines = 1)
+                            }
+                            IconButton(onClick = { editing = null; replyTo = null; draft = "" }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Close, "Cancel", tint = TextMuted, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
-                    OutlinedTextField(
-                        value = draft, onValueChange = { draft = it.take(4000); onTyping(it.isNotBlank()) }, modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Write a message...", color = TextMuted, fontSize = 13.sp) }, colors = fieldColors(), maxLines = 4
-                    )
                 }
-                if (draft.isBlank() && editing == null) {
-                    IconButton(
-                        enabled = !state.sendingMessage,
-                        onClick = {
-                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                startRecordingVoice()
-                            } else {
-                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        Modifier.weight(1f),
+                        shape = RoundedCornerShape(26.dp),
+                        color = Color(0xE614161D),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
+                    ) {
+                        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { picker.launch("*/*") }, enabled = !state.sendingMessage, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.AttachFile, "Attach", tint = MetallicGold, modifier = Modifier.size(19.dp))
                             }
-                        },
-                        modifier = Modifier.size(44.dp).background(MetallicGold.copy(alpha = .16f), CircleShape)
-                    ) { Icon(Icons.Default.Mic, "Record voice note", tint = MetallicGold) }
-                } else {
-                    IconButton(
-                        enabled = (draft.isNotBlank() || editing != null) && !state.sendingMessage,
-                        onClick = {
-                            val edit = editing
-                            onTyping(false)
-                            if (edit != null) onEdit(edit.id, draft) else onSend(draft, replyTo?.id, scheduledIso)
-                            draft = ""; editing = null; replyTo = null; scheduledIso = null
-                        },
-                        modifier = Modifier.size(44.dp).shadow(6.dp, CircleShape).background(MetallicGold.copy(alpha = .18f), CircleShape)
-                    ) { Icon(Icons.Default.Send, "Send", tint = MetallicGold) }
+                            IconButton(onClick = { ghostModeNext = !ghostModeNext }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.VisibilityOff, "Ghost Mode", tint = if (ghostModeNext) MetallicGold else TextMuted, modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(onClick = { showSchedulePicker = true }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.Schedule, "Schedule", tint = if (scheduledIso != null) MetallicGold else TextMuted, modifier = Modifier.size(19.dp))
+                            }
+                            OutlinedTextField(
+                                value = draft,
+                                onValueChange = { draft = it.take(4000); onTyping(it.isNotBlank()) },
+                                modifier = Modifier.weight(1f),
+                                placeholder = { Text("Message...", color = TextMuted, fontSize = 13.sp) },
+                                maxLines = 4,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary,
+                                    focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                    cursorColor = MetallicGold
+                                )
+                            )
+                        }
+                    }
+                    if (draft.isBlank() && editing == null) {
+                        IconButton(
+                            enabled = !state.sendingMessage,
+                            onClick = {
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecordingVoice()
+                                else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                            modifier = Modifier.size(46.dp).background(MetallicGold, CircleShape)
+                        ) { Icon(Icons.Default.Mic, "Record voice note", tint = MatteBlack) }
+                    } else {
+                        IconButton(
+                            enabled = (draft.isNotBlank() || editing != null) && !state.sendingMessage,
+                            onClick = {
+                                val edit = editing; onTyping(false)
+                                if (edit != null) onEdit(edit.id, draft) else onSend(draft, replyTo?.id, scheduledIso)
+                                draft = ""; editing = null; replyTo = null; scheduledIso = null
+                            },
+                            modifier = Modifier.size(46.dp).background(MetallicGold, CircleShape)
+                        ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = MatteBlack) }
+                    }
                 }
             }
         }
     }
 
     if (showSchedulePicker) {
-        SchedulePickerDialog(
-            title = "Schedule message",
-            onDismiss = { showSchedulePicker = false },
-            onConfirm = { iso -> scheduledIso = iso; showSchedulePicker = false }
-        )
+        SchedulePickerDialog("Schedule message", onDismiss = { showSchedulePicker = false }) { iso ->
+            scheduledIso = iso; showSchedulePicker = false
+        }
     }
 
     deleteDialogMsg?.let { target ->
@@ -1106,23 +1289,16 @@ private fun ChatThreadScreen(
             title = { Text("Delete message?", color = TextPrimary) },
             text = {
                 Text(
-                    if (mine && within7Days && !target.deletedForEveryone) {
-                        "Delete for yourself only, or delete for everyone in this chat (available within 7 days of sending)."
-                    } else {
-                        "This message will be removed from your view of the chat."
-                    },
+                    if (mine && within7Days && !target.deletedForEveryone) "Delete for yourself only, or delete for everyone in this chat (within 7 days of sending)."
+                    else "This message will be removed from your view of the chat.",
                     color = TextMuted, fontSize = 13.sp
                 )
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { onDeleteForMe(listOf(target.id)); deleteDialogMsg = null }) {
-                        Text("Delete for me", color = SoftGold)
-                    }
+                    TextButton(onClick = { onDeleteForMe(listOf(target.id)); deleteDialogMsg = null }) { Text("Delete for me", color = SoftGold) }
                     if (mine && within7Days && !target.deletedForEveryone) {
-                        TextButton(onClick = { onDeleteForEveryone(target); deleteDialogMsg = null }) {
-                            Text("Delete for everyone", color = DangerRed)
-                        }
+                        TextButton(onClick = { onDeleteForEveryone(target); deleteDialogMsg = null }) { Text("Delete for everyone", color = DangerRed) }
                     }
                 }
             },
@@ -1155,7 +1331,7 @@ private fun AudioAttachmentPlayer(source: String) {
 }
 
 private fun activityLabel(info: com.spectreos.social.data.PresenceInfo?): String {
-    if (info == null) return "Activity status unavailable"
+    if (info == null) return "Tap for chat info"
     if (info.isHidden) return "Activity hidden"
     if (info.isOnline) return "Online now"
     val seen = info.lastSeenAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return "Offline"
@@ -1171,8 +1347,9 @@ private fun activityLabel(info: com.spectreos.social.data.PresenceInfo?): String
 @Composable
 private fun MomentsScreen(
     state: SocialUiState,
-    onPost: (String, String, ByteArray?, String?, Boolean, Boolean, Boolean, Boolean, String, String?) -> Unit,
+    onCreateMoment: () -> Unit,
     onDelete: (String) -> Unit,
+    onMuteUser: (String) -> Unit,
     onLike: (MomentItem) -> Unit,
     onSeen: (MomentItem) -> Unit,
     onDownload: (MomentItem) -> Unit,
@@ -1187,195 +1364,160 @@ private fun MomentsScreen(
     onDeleteComment: (com.spectreos.social.data.MomentCommentItem) -> Unit
 ) {
     val context = LocalContext.current
-    var caption by rememberSaveable { mutableStateOf("") }
-    var visibility by rememberSaveable { mutableStateOf("friends") }
-    var allowDownload by rememberSaveable { mutableStateOf(false) }
-    var allowReshare by rememberSaveable { mutableStateOf(false) }
-    var allowReplies by rememberSaveable { mutableStateOf(true) }
-    var allowComments by rememberSaveable { mutableStateOf(true) }
-    var commentsVisibility by rememberSaveable { mutableStateOf("public") }
-    var scheduledIso by remember { mutableStateOf<String?>(null) }
-    var showSchedulePicker by remember { mutableStateOf(false) }
-    var selectedPhoto by rememberSaveable { mutableStateOf<String?>(null) }
-    var photoError by remember { mutableStateOf("") }
     var deleteCandidate by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<MomentItem?>(null) }
+    var menuMomentId by remember { mutableStateOf<String?>(null) }
+    var showMuted by rememberSaveable { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> selectedPhoto = uri?.toString(); photoError = "" }
+    val visibleMoments = remember(state.moments) { state.moments.filterNot { it.isMutedByMe } }
+    val mutedMoments = remember(state.moments) { state.moments.filter { it.isMutedByMe } }
+    val displayed = if (showMuted) mutedMoments else visibleMoments
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        item {
-            Column {
-                Text("Moments", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-                Text("Share or schedule a photo or thought. Moments expire after 24 hours.", color = TextMuted, fontSize = 13.sp)
-            }
-        }
-        item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("Share a moment", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                    OutlinedTextField(caption, { caption = it.take(500) }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Add a caption...", color = TextMuted) }, colors = fieldColors(), minLines = 2, maxLines = 4)
-                    selectedPhoto?.let { photo ->
-                        Box {
-                            AsyncImage(Uri.parse(photo), "Moment image preview", Modifier.fillMaxWidth().heightIn(max = 230.dp).clip(RoundedCornerShape(15.dp)), contentScale = ContentScale.Crop)
-                            IconButton(onClick = { selectedPhoto = null }, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = .65f), CircleShape)) {
-                                Icon(Icons.Default.Close, "Remove image", tint = TextPrimary)
-                            }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 12.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                    Column {
+                        Text(if (showMuted) "Hidden Moments" else "Moments", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (showMuted) "Moments from muted users." else "Recent updates from your circle · 24h", color = TextMuted, fontSize = 13.sp)
+                    }
+                    if (mutedMoments.isNotEmpty() || showMuted) {
+                        TextButton(onClick = { showMuted = !showMuted }) {
+                            Text(if (showMuted) "Show recent" else "Hidden (${mutedMoments.size})", color = SoftGold, fontSize = 12.sp)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf("friends" to "Connections", "private" to "Only me").forEach { (value, label) ->
-                            FilterChip(
-                                selected = visibility == value, onClick = { visibility = value }, label = { Text(label, fontSize = 10.sp) },
-                                leadingIcon = if (visibility == value) ({ Icon(Icons.Default.Check, null, Modifier.size(14.dp)) }) else null,
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MetallicGold.copy(alpha = .15f), selectedLabelColor = SoftGold)
-                            )
-                        }
-                        FilterChip(
-                            selected = scheduledIso != null,
-                            onClick = { if (scheduledIso != null) scheduledIso = null else showSchedulePicker = true },
-                            label = { Text(if (scheduledIso != null) "Scheduled" else "Schedule", fontSize = 10.sp) },
-                            leadingIcon = { Icon(Icons.Default.Schedule, null, Modifier.size(14.dp)) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MetallicGold.copy(alpha = .15f), selectedLabelColor = SoftGold)
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = allowReplies, onCheckedChange = { allowReplies = it }, colors = CheckboxDefaults.colors(checkedColor = MetallicGold))
-                        Text("Inbox replies", color = TextMuted, fontSize = 11.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Checkbox(checked = allowComments, onCheckedChange = { allowComments = it }, colors = CheckboxDefaults.colors(checkedColor = MetallicGold))
-                        Text("Comments", color = TextMuted, fontSize = 11.sp)
-                    }
-                    if (allowComments) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Comment visibility:", color = TextMuted, fontSize = 11.sp)
-                            ModeChip("Public", commentsVisibility == "public") { commentsVisibility = "public" }
-                            ModeChip("Only me", commentsVisibility == "private") { commentsVisibility = "private" }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = allowDownload, onCheckedChange = { allowDownload = it }, colors = CheckboxDefaults.colors(checkedColor = MetallicGold))
-                        Text("Downloads", color = TextMuted, fontSize = 11.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Checkbox(checked = allowReshare, onCheckedChange = { allowReshare = it }, colors = CheckboxDefaults.colors(checkedColor = MetallicGold))
-                        Text("Reshare", color = TextMuted, fontSize = 11.sp)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                            Icon(Icons.Default.PhotoCamera, null, tint = MetallicGold, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(5.dp))
-                            Text(if (selectedPhoto == null) "Add photo" else "Change photo", color = TextPrimary)
-                        }
-                        GoldButton(if (scheduledIso != null) "Schedule" else "Share", enabled = !state.loading && (caption.isNotBlank() || selectedPhoto != null), compact = true) {
-                            val uri = selectedPhoto?.let { Uri.parse(it) }
-                            val mime = uri?.let { context.contentResolver.getType(it) }
-                            val bytes = try { uri?.let { context.contentResolver.openInputStream(it)?.use { stream -> stream.readBytes() } } } catch (_: Exception) { null }
-                            if (uri != null && bytes == null) photoError = "Could not read that image. Choose it again."
-                            else {
-                                onPost(caption, visibility, bytes, mime, allowDownload, allowReshare, allowReplies, allowComments, commentsVisibility, scheduledIso)
-                                caption = ""; selectedPhoto = null; scheduledIso = null
-                            }
-                        }
-                    }
-                    if (photoError.isNotBlank()) Text(photoError, color = DangerRed, fontSize = 12.sp)
-                    if (state.statusMessage.isNotBlank()) StatusMessage(state.statusMessage)
                 }
             }
-        }
-        item { Text("Recent moments", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
-        if (state.moments.isEmpty()) item {
-            GlassPanel(Modifier.fillMaxWidth()) { Text("No Moments yet. Share the first one with your circle.", Modifier.padding(17.dp), color = TextMuted, fontSize = 13.sp) }
-        } else items(state.moments, key = { it.id }) { moment ->
-            LaunchedEffect(moment.id, moment.viewedByMe) {
-                if (moment.userId != state.profile?.id && !moment.viewedByMe) onSeen(moment)
+            if (state.uploadingMoment) {
+                item {
+                    GlassPanel(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Uploading your Moment...", color = SoftGold, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = MetallicGold, trackColor = ObsidianCard)
+                        }
+                    }
+                }
             }
-            val isFuture = moment.scheduledFor != null && runCatching { Instant.parse(moment.scheduledFor).isAfter(Instant.now()) }.getOrDefault(false)
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        UserAvatar(moment.authorAvatarUrl, moment.authorDisplayName.ifBlank { moment.authorUsername }, 38.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(moment.authorDisplayName.ifBlank { moment.authorUsername }, color = TextPrimary, fontWeight = FontWeight.Medium)
-                            Text(
-                                if (isFuture) "@${moment.authorUsername} · Scheduled" else "@${moment.authorUsername} · ${moment.visibility}",
-                                color = if (isFuture) MetallicGold else TextMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-                        if (moment.userId == state.profile?.id) {
-                            TextButton(onClick = { deleteCandidate = moment.id }) { Text("Delete", color = DangerRed, fontSize = 11.sp) }
-                        }
+            if (state.statusMessage.isNotBlank()) item { StatusMessage(state.statusMessage) }
+
+            if (displayed.isEmpty()) item {
+                GlassPanel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Timelapse, null, tint = MetallicGold, modifier = Modifier.size(32.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text(if (showMuted) "No hidden Moments" else "No Moments yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(if (showMuted) "Muted users' Moments will appear here." else "Tap the + button below to share a Moment.", color = TextMuted, fontSize = 12.sp)
                     }
-                    if (moment.mediaType == "image" && moment.mediaUrl.isNotBlank()) {
-                        AsyncImage(moment.mediaUrl, "Moment photo", Modifier.fillMaxWidth().heightIn(max = 290.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
-                    }
-                    if (moment.contentText.isNotBlank()) Text(moment.contentText, color = TextPrimary, fontSize = 14.sp)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { onLike(moment) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Icon(if (moment.likedByMe) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (moment.likedByMe) DangerRed else MetallicGold, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp)); Text("${moment.likeCount}", color = TextMuted, fontSize = 11.sp)
-                        }
-                        if (moment.allowComments) {
-                            TextButton(onClick = { onOpenComments(moment) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                                Icon(Icons.Default.ModeComment, null, tint = SoftGold, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp)); Text("${moment.commentCount}", color = TextMuted, fontSize = 11.sp)
+                }
+            } else items(displayed, key = { it.id }) { moment ->
+                LaunchedEffect(moment.id, moment.viewedByMe) {
+                    if (moment.userId != state.profile?.id && !moment.viewedByMe) onSeen(moment)
+                }
+                val isFuture = moment.scheduledFor != null && runCatching { Instant.parse(moment.scheduledFor).isAfter(Instant.now()) }.getOrDefault(false)
+                val timeAgo = remember(moment.createdAt) { relativeTimeLabel(moment.createdAt) }
+                val photoModel: Any? = when {
+                    moment.mediaType != "image" -> null
+                    !moment.localCachePath.isNullOrBlank() && File(moment.localCachePath).exists() -> Uri.fromFile(File(moment.localCachePath))
+                    moment.mediaUrl.isNotBlank() -> moment.mediaUrl
+                    else -> null
+                }
+
+                GlassPanel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            UserAvatar(moment.authorAvatarUrl, moment.authorDisplayName.ifBlank { moment.authorUsername }, 38.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(moment.authorDisplayName.ifBlank { moment.authorUsername }, color = TextPrimary, fontWeight = FontWeight.Medium)
+                                Text(
+                                    listOfNotNull("@${moment.authorUsername}", if (isFuture) "Scheduled" else timeAgo.ifBlank { null }).joinToString(" · "),
+                                    color = if (isFuture) MetallicGold else TextMuted, fontSize = 11.sp
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { menuMomentId = moment.id }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.MoreVert, "Moment options", tint = TextMuted, modifier = Modifier.size(18.dp))
+                                }
+                                DropdownMenu(expanded = menuMomentId == moment.id, onDismissRequest = { menuMomentId = null }) {
+                                    if (moment.userId == state.profile?.id) {
+                                        DropdownMenuItem(
+                                            text = { Text("Delete Moment", color = DangerRed) },
+                                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = DangerRed) },
+                                            onClick = { deleteCandidate = moment.id; menuMomentId = null }
+                                        )
+                                    } else {
+                                        DropdownMenuItem(
+                                            text = { Text(if (moment.isMutedByMe) "Unmute @${moment.authorUsername}" else "Mute @${moment.authorUsername}") },
+                                            leadingIcon = { Icon(Icons.Default.VolumeOff, null) },
+                                            onClick = { onMuteUser(moment.userId); menuMomentId = null }
+                                        )
+                                    }
+                                }
                             }
                         }
-                        if (moment.allowReplies && moment.userId != state.profile?.id) {
-                            TextButton(onClick = { replyTarget = moment }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                                Icon(Icons.Default.Reply, null, tint = MetallicGold, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(3.dp)); Text("Reply", color = SoftGold, fontSize = 11.sp)
+                        if (photoModel != null) {
+                            AsyncImage(photoModel, "Moment photo", Modifier.fillMaxWidth().heightIn(max = 310.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+                        }
+                        if (moment.contentText.isNotBlank()) Text(moment.contentText, color = TextPrimary, fontSize = 14.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onLike(moment) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Icon(if (moment.likedByMe) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (moment.likedByMe) DangerRed else MetallicGold, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp)); Text("${moment.likeCount}", color = TextMuted, fontSize = 11.sp)
                             }
-                        }
-                        TextButton(onClick = { if (moment.userId == state.profile?.id) onEngagement(moment) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("${moment.viewCount} views", color = TextMuted, fontSize = 10.sp)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (moment.allowDownload && moment.mediaType == "image") {
-                            IconButton(onClick = { onDownload(moment) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.Download, "Save", tint = MetallicGold, modifier = Modifier.size(17.dp))
+                            if (moment.allowComments) {
+                                TextButton(onClick = { onOpenComments(moment) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                    Icon(Icons.Default.ModeComment, null, tint = SoftGold, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp)); Text("${moment.commentCount}", color = TextMuted, fontSize = 11.sp)
+                                }
                             }
-                        }
-                        if (moment.allowReshare) {
-                            IconButton(onClick = { shareMoment(context, moment.contentText, moment.mediaUrl) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.Share, "Share", tint = MetallicGold, modifier = Modifier.size(17.dp))
+                            if (moment.allowReplies && moment.userId != state.profile?.id) {
+                                TextButton(onClick = { replyTarget = moment }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                    Icon(Icons.AutoMirrored.Filled.Reply, null, tint = MetallicGold, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(3.dp)); Text("Reply", color = SoftGold, fontSize = 11.sp)
+                                }
+                            }
+                            TextButton(onClick = { if (moment.userId == state.profile?.id) onEngagement(moment) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text("${moment.viewCount} views", color = TextMuted, fontSize = 10.sp)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (moment.allowDownload && moment.mediaType == "image") {
+                                IconButton(onClick = { onDownload(moment) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Download, "Save", tint = MetallicGold, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                            if (moment.allowReshare) {
+                                IconButton(onClick = { shareMoment(context, moment.contentText, moment.mediaUrl) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Share, "Share", tint = MetallicGold, modifier = Modifier.size(17.dp))
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
 
-    if (showSchedulePicker) {
-        SchedulePickerDialog(
-            title = "Schedule Moment",
-            onDismiss = { showSchedulePicker = false },
-            onConfirm = { iso -> scheduledIso = iso; showSchedulePicker = false }
-        )
+        FloatingActionButton(
+            onClick = onCreateMoment,
+            containerColor = MetallicGold,
+            contentColor = MatteBlack,
+            shape = CircleShape,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 92.dp)
+        ) { Icon(Icons.Default.Add, "Share a Moment") }
     }
 
     replyTarget?.let { target ->
-        MomentReplyDialog(
-            moment = target,
-            onDismiss = { replyTarget = null },
-            onSendReply = { text -> onReply(target, text); replyTarget = null }
-        )
+        MomentReplyDialog(moment = target, onDismiss = { replyTarget = null }, onSendReply = { text -> onReply(target, text); replyTarget = null })
     }
-
     state.momentCommentsTarget?.let { target ->
         MomentCommentsDialog(
-            moment = target,
-            currentUserId = state.profile?.id,
-            comments = state.momentComments,
-            loading = state.loadingMomentComments,
-            onDismiss = onCloseComments,
-            onAddComment = { body -> onAddComment(target.id, body) },
-            onToggleLike = onToggleCommentLike,
-            onToggleHidden = onToggleCommentHidden,
-            onDeleteComment = onDeleteComment
+            moment = target, currentUserId = state.profile?.id, comments = state.momentComments, loading = state.loadingMomentComments,
+            onDismiss = onCloseComments, onAddComment = { body -> onAddComment(target.id, body) },
+            onToggleLike = onToggleCommentLike, onToggleHidden = onToggleCommentHidden, onDeleteComment = onDeleteComment
         )
     }
-
     if (deleteCandidate != null) AlertDialog(
         onDismissRequest = { deleteCandidate = null },
         title = { Text("Delete this Moment?") },
@@ -1383,7 +1525,6 @@ private fun MomentsScreen(
         confirmButton = { TextButton(onClick = { deleteCandidate?.let(onDelete); deleteCandidate = null }) { Text("Delete", color = DangerRed) } },
         dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") } }
     )
-
     val engagementMoment = state.moments.firstOrNull { it.id == state.momentEngagementId }
     if (engagementMoment != null) AlertDialog(
         onDismissRequest = onCloseEngagement,
@@ -1422,229 +1563,8 @@ private fun shareMoment(context: Context, caption: String, mediaUrl: String) {
 }
 
 @Composable
-private fun ProfileScreen(
-    state: SocialUiState,
-    onBack: () -> Unit,
-    onUpdate: (String, String, String) -> Unit,
-    onPhoto: (ByteArray, String) -> Unit,
-    onPresenceChanged: (Boolean) -> Unit,
-    onReceiptsChanged: (Boolean) -> Unit,
-    onChangeUsername: (String) -> Unit,
-    onChangeEmail: (String) -> Unit,
-    onChangePassword: (String) -> Unit,
-    onUnblock: (String) -> Unit,
-    onClearCache: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    onSetDormant: () -> Unit,
-    onRequestDeletion: (String) -> Unit,
-    onSignOut: () -> Unit
-) {
-    val context = LocalContext.current
-    var name by rememberSaveable(state.profile?.id) { mutableStateOf(state.profile?.displayName.orEmpty()) }
-    var about by rememberSaveable(state.profile?.id) { mutableStateOf(state.profile?.about.orEmpty()) }
-    var phone by rememberSaveable(state.profile?.id) { mutableStateOf(state.profile?.phoneNumber.orEmpty()) }
-    var photoError by remember { mutableStateOf("") }
-
-    var showUsernameDialog by remember { mutableStateOf(false) }
-    var showEmailDialog by remember { mutableStateOf(false) }
-    var showPasswordDialog by remember { mutableStateOf(false) }
-    var showDormantDialog by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val bytes = try { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: Exception) { null }
-            if (bytes == null) photoError = "Could not read that image. Choose it again." else { photoError = ""; onPhoto(bytes, mime) }
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = TextPrimary) }
-            Spacer(Modifier.width(4.dp))
-            Text("Profile & Settings", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Your identity, privacy, storage, and updates across Spectre.", color = TextMuted, fontSize = 13.sp)
-
-        GlassPanel(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box {
-                    UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 68.dp)
-                    IconButton(
-                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        modifier = Modifier.align(Alignment.BottomEnd).size(27.dp).background(MetallicGold, CircleShape)
-                    ) { Icon(Icons.Default.PhotoCamera, "Change profile picture", tint = MatteBlack, modifier = Modifier.size(14.dp)) }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(state.profile?.displayName ?: "Spectre User", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("@${state.profile?.username ?: "loading"}", color = MetallicGold, fontSize = 13.sp)
-                    Text("${state.connections.size} connections · v${BuildConfig.VERSION_NAME}", color = TextMuted, fontSize = 11.sp)
-                }
-                TextButton(onClick = { showUsernameDialog = true }) { Text("Edit @", color = SoftGold, fontSize = 12.sp) }
-            }
-        }
-
-        if (photoError.isNotBlank()) Text(photoError, color = DangerRed, fontSize = 12.sp)
-        if (state.statusMessage.isNotBlank()) StatusMessage(state.statusMessage)
-
-        SpectreField(name, { name = it.take(48) }, "Display name")
-        SpectreField(about, { about = it.take(160) }, "About you", singleLine = false)
-        SpectreField(phone, { phone = it.take(24) }, "Phone number (optional)", keyboard = KeyboardType.Phone)
-        GoldButton("Save profile", enabled = !state.loading) { onUpdate(name, about, phone) }
-
-        Text("PRIVACY", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-        GlassPanel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 15.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Read & Moment view receipts", color = TextPrimary, fontWeight = FontWeight.Medium)
-                        Text("When off, your chat seen markers and Moment views are hidden.", color = TextMuted, fontSize = 11.sp)
-                    }
-                    Switch(checked = state.readReceiptsVisible, onCheckedChange = onReceiptsChanged)
-                }
-                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Activity status", color = TextPrimary, fontWeight = FontWeight.Medium)
-                        Text("Let connections see when you are online and your last seen time.", color = TextMuted, fontSize = 11.sp)
-                    }
-                    Switch(checked = state.presenceVisible, onCheckedChange = onPresenceChanged, enabled = !state.loading)
-                }
-            }
-        }
-
-        if (state.blockedUsers.isNotEmpty()) {
-            Text("BLOCKED USERS", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.blockedUsers.forEach { u ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("@${u.username}", color = TextPrimary, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                            TextButton(onClick = { onUnblock(u.id) }) { Text("Unblock", color = SoftGold, fontSize = 12.sp) }
-                        }
-                    }
-                }
-            }
-        }
-
-        Text("SECURITY, STORAGE & UPDATES", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-        GlassPanel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showEmailDialog = true }, modifier = Modifier.weight(1f)) { Text("Change email", color = TextPrimary, fontSize = 12.sp) }
-                    OutlinedButton(onClick = { showPasswordDialog = true }, modifier = Modifier.weight(1f)) { Text("Password", color = TextPrimary, fontSize = 12.sp) }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onClearCache, modifier = Modifier.weight(1f)) { Text("Clear media cache", color = TextPrimary, fontSize = 12.sp) }
-                    OutlinedButton(onClick = onCheckUpdates, enabled = !state.checkingUpdate, modifier = Modifier.weight(1f)) {
-                        Text(if (state.checkingUpdate) "Checking..." else "Check updates", color = SoftGold, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-
-        Text("ACCOUNT LIFECYCLE", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-        GlassPanel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { showDormantDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.35f))
-                ) { Text("Set Account Dormant", color = SoftGold) }
-                OutlinedButton(
-                    onClick = { showDeleteDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f))
-                ) { Text("Request Account Deletion", color = DangerRed) }
-            }
-        }
-
-        OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color.White.copy(alpha = .13f))) {
-            Text("Sign out", color = TextMuted)
-        }
-        Spacer(Modifier.height(16.dp))
-        }
-    }
-
-    if (showUsernameDialog) {
-        var nextUser by remember { mutableStateOf(state.profile?.username.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { showUsernameDialog = false },
-            title = { Text("Change username") },
-            text = {
-                SpectreField(
-                    nextUser,
-                    { raw -> nextUser = raw.trim().removePrefix("@").lowercase(Locale.ROOT).filter { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' }.take(24) },
-                    "New username", leading = "@"
-                )
-            },
-            confirmButton = { TextButton(onClick = { onChangeUsername(nextUser); showUsernameDialog = false }) { Text("Save", color = MetallicGold) } },
-            dismissButton = { TextButton(onClick = { showUsernameDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showEmailDialog) {
-        var nextEmail by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showEmailDialog = false },
-            title = { Text("Change account email") },
-            text = { SpectreField(nextEmail, { nextEmail = it }, "New email address", keyboard = KeyboardType.Email) },
-            confirmButton = { TextButton(onClick = { onChangeEmail(nextEmail); showEmailDialog = false }) { Text("Update", color = MetallicGold) } },
-            dismissButton = { TextButton(onClick = { showEmailDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showPasswordDialog) {
-        var nextPass by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showPasswordDialog = false },
-            title = { Text("Change password") },
-            text = { SpectreField(nextPass, { nextPass = it }, "New password (min 8 chars)", keyboard = KeyboardType.Password) },
-            confirmButton = { TextButton(onClick = { onChangePassword(nextPass); showPasswordDialog = false }) { Text("Update", color = MetallicGold) } },
-            dismissButton = { TextButton(onClick = { showPasswordDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showDormantDialog) {
-        AlertDialog(
-            onDismissRequest = { showDormantDialog = false },
-            title = { Text("Set account dormant?") },
-            text = {
-                Text("Your account will immediately become unavailable and hidden from other Spectre Social users. When you sign back in and tap Activate Account, it will reactivate within 1 hour.")
-            },
-            confirmButton = { TextButton(onClick = { onSetDormant(); showDormantDialog = false }) { Text("Go Dormant", color = MetallicGold) } },
-            dismissButton = { TextButton(onClick = { showDormantDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showDeleteDialog) {
-        var reason by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Request account deletion?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your account will be hidden immediately and queued for permanent removal by a Spectre administrator.")
-                    SpectreField(reason, { reason = it.take(200) }, "Optional reason", singleLine = false)
-                }
-            },
-            confirmButton = { TextButton(onClick = { onRequestDeletion(reason); showDeleteDialog = false }) { Text("Request Deletion", color = DangerRed) } },
-            dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } }
-        )
-    }
-}
-
-@Composable
 private fun UserAvatar(url: String, label: String, size: Dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(MetallicGold.copy(alpha = .32f), ObsidianCard))), contentAlignment = Alignment.Center) {
-        if (url.isNotBlank()) AsyncImage(url, "$label profile photo", Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-        else Text(label.trim().take(1).uppercase().ifBlank { "S" }, color = SoftGold, fontWeight = FontWeight.Bold, fontSize = (size.value * .38f).sp)
-    }
+    ProfileAvatarCircle(url, label, size)
 }
 
 @Composable
