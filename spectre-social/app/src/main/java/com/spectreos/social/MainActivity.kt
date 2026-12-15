@@ -162,10 +162,6 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                         when (selectedTab) {
                             0 -> ChatsScreen(
                                 state = state,
-                                onSearch = vm::searchUsers,
-                                onConnect = vm::requestConnection,
-                                onRespond = vm::respondConnection,
-                                onStart = vm::startChatWith,
                                 onOpen = vm::openConversation,
                                 onTogglePin = vm::togglePinConversation,
                                 onSetUnread = vm::setConversationUnread,
@@ -190,7 +186,13 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                                 onToggleCommentHidden = vm::toggleCommentHidden,
                                 onDeleteComment = vm::deleteMomentComment
                             )
-                            else -> ConnectionsScreen(state, vm::startChatWith, vm::respondConnection)
+                            else -> ConnectionsScreen(
+                                state = state,
+                                onSearch = vm::searchUsers,
+                                onConnect = vm::requestConnection,
+                                onStart = vm::startChatWith,
+                                onRespond = vm::respondConnection
+                            )
                         }
                     }
                 }
@@ -331,10 +333,6 @@ private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ChatsScreen(
     state: SocialUiState,
-    onSearch: (String) -> Unit,
-    onConnect: (UserProfile) -> Unit,
-    onRespond: (UserProfile, Boolean) -> Unit,
-    onStart: (UserProfile, Boolean) -> Unit,
     onOpen: (ConversationItem) -> Unit,
     onTogglePin: (ConversationItem) -> Unit,
     onSetUnread: (ConversationItem, Boolean) -> Unit,
@@ -342,7 +340,6 @@ private fun ChatsScreen(
     onDelete: (ConversationItem) -> Unit,
     onBlock: (String) -> Unit
 ) {
-    var search by rememberSaveable { mutableStateOf("") }
     var menuConvId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -351,70 +348,22 @@ private fun ChatsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column {
-                Text("Your circle", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-                Text("Find a Spectre ID or pick up a conversation.", color = TextMuted, fontSize = 13.sp)
-            }
-        }
-        item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(13.dp)) {
-                    OutlinedTextField(
-                        value = search, onValueChange = { search = it; onSearch(it) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, null, tint = MetallicGold) },
-                        placeholder = { Text("Search usernames...", color = TextMuted) }, colors = fieldColors()
-                    )
-                    if (search.isNotBlank()) {
-                        Spacer(Modifier.height(9.dp))
-                        Text("SPECTRE IDS", color = MetallicGold, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
-                        when {
-                            state.loading && state.searchResults.isEmpty() -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp), color = MetallicGold, trackColor = ObsidianCard)
-                            state.searchResults.isEmpty() -> Text(
-                                state.statusMessage.ifBlank { "No users found for @${search.trim().removePrefix("@")}." },
-                                color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp)
-                            )
-                            else -> state.searchResults.forEach { person ->
-                                Row(
-                                    Modifier.fillMaxWidth().padding(top = 10.dp).clickable(enabled = person.connectionState == "none") { onConnect(person) },
-                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)
-                                ) {
-                                    UserAvatar(person.avatarUrl, person.displayName.ifBlank { person.username }, 42.dp)
-                                    Column(Modifier.weight(1f)) {
-                                        Text(person.displayName.ifBlank { person.username }, color = TextPrimary, fontWeight = FontWeight.Medium)
-                                        Text("@${person.username}", color = SoftGold, fontSize = 12.sp)
-                                    }
-                                    when (person.connectionState) {
-                                        "connected" -> IconButton(onClick = { onStart(person, false) }) { Icon(Icons.Default.ChatBubbleOutline, "Start chat", tint = MetallicGold) }
-                                        "incoming" -> TextButton(onClick = { onRespond(person, true) }) {
-                                            Icon(Icons.Default.Check, null, tint = MetallicGold, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(3.dp)); Text("Accept", color = SoftGold, fontSize = 11.sp)
-                                        }
-                                        "outgoing" -> Text("Requested", color = TextMuted, fontSize = 10.sp)
-                                        else -> TextButton(onClick = { onConnect(person) }) {
-                                            Icon(Icons.Default.PersonAdd, null, tint = MetallicGold, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(3.dp)); Text("Add", color = SoftGold, fontSize = 11.sp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Column {
+                    Text("Chats", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Your private Spectre conversations.", color = TextMuted, fontSize = 13.sp)
                 }
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Conversations", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text("${state.conversations.size} chats", color = TextMuted, fontSize = 12.sp)
             }
         }
-        if (state.statusMessage.isNotBlank() && search.isBlank()) item { StatusMessage(state.statusMessage) }
+        if (state.statusMessage.isNotBlank()) item { StatusMessage(state.statusMessage) }
         if (state.conversations.isEmpty()) item {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.ChatBubbleOutline, null, tint = MetallicGold, modifier = Modifier.size(32.dp))
                     Spacer(Modifier.height(9.dp))
-                    Text("Start with someone you know", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                    Text("Search a username above. Your chats are saved on this phone.", color = TextMuted, fontSize = 12.sp)
+                    Text("No conversations yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("Open People and tap + to add connections and start chatting.", color = TextMuted, fontSize = 12.sp)
                 }
             }
         } else items(state.conversations, key = { it.id }) { conv ->
@@ -482,48 +431,133 @@ private fun ChatsScreen(
 @Composable
 private fun ConnectionsScreen(
     state: SocialUiState,
+    onSearch: (String) -> Unit,
+    onConnect: (UserProfile) -> Unit,
     onStart: (UserProfile, Boolean) -> Unit,
     onRespond: (UserProfile, Boolean) -> Unit
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        item {
-            Column {
-                Text("People", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-                Text("Connection requests and people you have connected with.", color = TextMuted, fontSize = 13.sp)
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            item {
+                Column {
+                    Text("People", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Connection requests and people you have connected with.", color = TextMuted, fontSize = 13.sp)
+                }
             }
-        }
-        if (state.connectionRequests.isNotEmpty()) {
-            item { Text("REQUESTS", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold) }
-            items(state.connectionRequests, key = { "request-${it.id}" }) { person ->
+            if (state.connectionRequests.isNotEmpty()) {
+                item { Text("REQUESTS", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold) }
+                items(state.connectionRequests, key = { "request-${it.id}" }) { person ->
+                    GlassPanel(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            UserAvatar(person.avatarUrl, person.displayName.ifBlank { person.username }, 42.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(person.displayName.ifBlank { person.username }, color = TextPrimary, fontWeight = FontWeight.Medium)
+                                Text("@${person.username}", color = SoftGold, fontSize = 12.sp)
+                            }
+                            TextButton(onClick = { onRespond(person, false) }) { Text("Ignore", color = TextMuted, fontSize = 11.sp) }
+                            TextButton(onClick = { onRespond(person, true) }) { Text("Accept", color = MetallicGold, fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
+            item { Text("YOUR CONNECTIONS · ${state.connections.size}", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold) }
+            if (state.connections.isEmpty()) item {
                 GlassPanel(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        UserAvatar(person.avatarUrl, person.displayName.ifBlank { person.username }, 42.dp)
+                    Text(
+                        "Your connections will appear here. Tap the + button below to find and add people by username.",
+                        Modifier.padding(16.dp), color = TextMuted, fontSize = 13.sp
+                    )
+                }
+            } else items(state.connections, key = { "connection-${it.id}" }) { person ->
+                GlassPanel(Modifier.fillMaxWidth().clickable { onStart(person, false) }) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        UserAvatar(person.avatarUrl, person.displayName.ifBlank { person.username }, 44.dp)
                         Column(Modifier.weight(1f)) {
                             Text(person.displayName.ifBlank { person.username }, color = TextPrimary, fontWeight = FontWeight.Medium)
                             Text("@${person.username}", color = SoftGold, fontSize = 12.sp)
                         }
-                        TextButton(onClick = { onRespond(person, false) }) { Text("Ignore", color = TextMuted, fontSize = 11.sp) }
-                        TextButton(onClick = { onRespond(person, true) }) { Text("Accept", color = MetallicGold, fontSize = 11.sp) }
+                        Icon(Icons.Default.ChatBubbleOutline, "Start chat", tint = MetallicGold)
                     }
                 }
             }
+            if (state.statusMessage.isNotBlank()) item { StatusMessage(state.statusMessage) }
         }
-        item { Text("YOUR CONNECTIONS · ${state.connections.size}", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold) }
-        if (state.connections.isEmpty()) item {
-            GlassPanel(Modifier.fillMaxWidth()) { Text("Your connections will appear here after you accept a request. Search a Spectre username in Chats to connect.", Modifier.padding(16.dp), color = TextMuted, fontSize = 13.sp) }
-        } else items(state.connections, key = { "connection-${it.id}" }) { person ->
-            GlassPanel(Modifier.fillMaxWidth().clickable { onStart(person, false) }) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    UserAvatar(person.avatarUrl, person.displayName.ifBlank { person.username }, 44.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(person.displayName.ifBlank { person.username }, color = TextPrimary, fontWeight = FontWeight.Medium)
-                        Text("@${person.username}", color = SoftGold, fontSize = 12.sp)
+
+        FloatingActionButton(
+            onClick = { showAddDialog = true },
+            containerColor = MetallicGold,
+            contentColor = MatteBlack,
+            shape = CircleShape,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        ) {
+            Icon(Icons.Default.PersonAdd, "Add people")
+        }
+    }
+
+    if (showAddDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false; search = ""; onSearch("") },
+            containerColor = Color(0xFF121318),
+            titleContentColor = TextPrimary,
+            title = { Text("Add people", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it; onSearch(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, null, tint = MetallicGold) },
+                        placeholder = { Text("Search by username...", color = TextMuted) },
+                        colors = fieldColors()
+                    )
+                    if (search.isNotBlank()) {
+                        when {
+                            state.loading && state.searchResults.isEmpty() -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = MetallicGold, trackColor = ObsidianCard)
+                            state.searchResults.isEmpty() -> Text(
+                                "No users found for @${search.trim().removePrefix("@")}.",
+                                color = TextMuted, fontSize = 12.sp
+                            )
+                            else -> LazyColumn(Modifier.heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(state.searchResults, key = { it.id }) { person ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                    ) {
+                                        UserAvatar(person.avatarUrl, person.displayName.ifBlank { person.username }, 38.dp)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(person.displayName.ifBlank { person.username }, color = TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                            Text("@${person.username}", color = SoftGold, fontSize = 11.sp)
+                                        }
+                                        when (person.connectionState) {
+                                            "connected" -> IconButton(onClick = { showAddDialog = false; search = ""; onSearch(""); onStart(person, false) }) {
+                                                Icon(Icons.Default.ChatBubbleOutline, "Start chat", tint = MetallicGold)
+                                            }
+                                            "incoming" -> TextButton(onClick = { onRespond(person, true) }) { Text("Accept", color = SoftGold, fontSize = 11.sp) }
+                                            "outgoing" -> Text("Requested", color = TextMuted, fontSize = 10.sp)
+                                            else -> TextButton(onClick = { onConnect(person) }) { Text("Add", color = MetallicGold, fontSize = 11.sp) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Icon(Icons.Default.ChatBubbleOutline, "Start chat", tint = MetallicGold)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddDialog = false; search = ""; onSearch("") }) {
+                    Text("Done", color = MetallicGold)
                 }
             }
-        }
-        if (state.statusMessage.isNotBlank()) item { StatusMessage(state.statusMessage) }
+        )
     }
 }
 
