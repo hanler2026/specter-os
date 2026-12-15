@@ -56,10 +56,20 @@ const lightdmConfig = read("os/config/includes.chroot/etc/lightdm/lightdm.conf.d
 const greeterConfig = read("os/config/includes.chroot/etc/lightdm/lightdm-gtk-greeter.conf.d/60-specter.conf");
 const sessionDesktop = read("os/config/includes.chroot/usr/share/wayland-sessions/specter.desktop");
 const sessionLauncher = read("os/config/includes.chroot/usr/local/bin/specter-session");
+const accountUi = [
+  "specter-ui/native/welcome.py",
+  "specter-ui/native/hub.py",
+  "specter-ui/web/index.html",
+  "specter-ui/web/app.js",
+  "specter-ui/web/setup.html",
+  "specter-ui/web/crm.html",
+  "specter-ui/web/crm.js",
+].map(read).join("\n");
 check(!/^calamares/m.test(packageList), "Unvalidated installer is not in the live image");
-check(!/^plasma-workspace-wayland$/m.test(packageList), "Debian Trixie uses the Plasma Wayland session from plasma-workspace");
+check(!/^kde-plasma-desktop$|^kwin-wayland$/m.test(packageList) && !sessionLauncher.includes("startplasma-wayland"), "KDE Plasma is not installed or launched by the Specter session");
+check(/^labwc$/m.test(packageList) && /^gir1\.2-gtklayershell-0\.1$/m.test(packageList), "Wayland compositor and native layer-shell dependencies are installed");
 check(!fs.existsSync(path.join(root, "os/config/includes.chroot/etc/polkit-1/rules.d/50-specter-privileges.rules")), "Image does not ship a broad custom PolicyKit allow rule");
-check(!fs.existsSync(path.join(root, "os/config/includes.chroot/etc/dconf/db/specter.d/99-specter-liquid-glass")), "Plasma image does not ship inactive GNOME Shell settings");
+check(!fs.existsSync(path.join(root, "os/config/includes.chroot/etc/dconf/db/specter.d/99-specter-liquid-glass")), "Image does not ship inactive GNOME Shell settings");
 check(!fs.existsSync(path.join(root, "os/config/includes.chroot/usr/share/applications/specter-control-center.desktop")), "Image does not advertise the Chromium prototype as a native control center");
 check(!fs.existsSync(path.join(root, "os/config/includes.chroot/etc/calamares/branding/specter/branding.desc")), "Image does not ship stale installer branding");
 const wineHook = read("os/config/hooks/live/0090-enable-wine32.hook.chroot");
@@ -68,11 +78,16 @@ check(!configureHook.includes("specter-session-init") && !configureHook.includes
 check(configureHook.includes('sed -i "s|^${key}=.*|${key}=\\"${value}\\"|"'), "OS release branding preserves spaces inside quoted values");
 check(configureHook.includes("specter-ai-gateway.service"), "Image hook enables the local gateway unit");
 check(buildScript.includes('if [ "${SUITE}" != "trixie" ]'), "ISO build is limited to the configured Debian suite");
-check(buildScript.includes("username=specter") && !buildScript.includes("noautologin"), "Live image creates its Specter preview user without disabling autologin");
+check(buildScript.includes("username=specter") && buildScript.includes("noautologin"), "Live image explicitly requests local interactive login for the temporary user");
 check(buildScript.includes('cd "${DIST_DIR}" && sha256sum "${ISO_NAME}"') && containerBuild.includes("--exclude=dist") && wslBuild.includes("--exclude=dist"), "Build helpers create verifiable checksums and omit stale output artifacts");
 check(fs.existsSync(path.join(root, "os/config/includes.chroot/etc/systemd/user/specter-ai-gateway.service")), "Gateway user service exists");
-check(lightdmConfig.includes("user-session=specter") && lightdmConfig.includes("autologin-user=specter") && lightdmConfig.includes("autologin-session=specter") && lightdmConfig.includes("greeter-session=lightdm-gtk-greeter"), "LightDM starts the live Specter session automatically");
-check(sessionDesktop.includes("Exec=/usr/local/bin/specter-session") && sessionDesktop.includes("TryExec=/usr/bin/startplasma-wayland") && sessionLauncher.includes("startplasma-wayland"), "The selected native Wayland session has a matching launcher");
+check(lightdmConfig.includes("user-session=specter") && lightdmConfig.includes("autologin-user=") && !lightdmConfig.includes("autologin-user=specter") && lightdmConfig.includes("greeter-session=lightdm-gtk-greeter"), "LightDM shows the local device login and selects the Specter session");
+check(accountUi.includes("Create Specter Account") && !/supabase|specter id|spectre id/i.test(accountUi), "Account and CRM screens use Specter branding without provider names");
+check(sessionDesktop.includes("Exec=/usr/local/bin/specter-session") && sessionDesktop.includes("TryExec=/usr/bin/labwc") && sessionLauncher.includes("labwc --session /usr/local/bin/specter-shell"), "LightDM launches Labwc with the Specter shell as its session client");
+for (const file of ["shell.py", "launcher.py", "files.py", "settings.py"]) {
+  check(fs.existsSync(path.join(root, "specter-ui/native", file)), `Native Specter component exists: ${file}`);
+}
+check(fs.existsSync(path.join(root, "os/config/includes.chroot/etc/skel/.config/labwc/rc.xml")) && fs.existsSync(path.join(root, "os/config/includes.chroot/usr/share/applications/specter-files.desktop")), "Labwc shortcuts and native file-manager entry are staged in the image");
 const overlayPath = (value) => path.join(root, "os/config/includes.chroot", value.replace(/^[/\\]+/, ""));
 check(
   fs.existsSync(overlayPath(greeterConfig.match(/^background=(.+)$/m)?.[1] ?? "")) &&
@@ -95,9 +110,9 @@ const optionalToolsHook = read("os/config/hooks/live/0130-install-pro-tools.hook
 const appUi = read("specter-ui/web/app.js");
 check(bridge.includes('"macos_darling"') && bridge.includes('"web_apps"') && !bridge.includes('"apple_compat"'), "Runtime status separates macOS from web apps");
 check(appUi.includes("EXPERIMENTAL") && appUi.includes("PWAs are web applications"), "Compatibility UI avoids universal app claims");
-check(systemOps.includes("plasma-apply-wallpaperimage") && systemOps.includes('"loginctl", "lock-session"') && !systemOps.includes("labwc"), "System controls target supported Plasma/logind integrations");
+check(!systemOps.includes("plasma-") && systemOps.includes('"specter-settings"') && systemOps.includes('"specter-files"') && systemOps.includes('"specter-lock"'), "System controls target Specter apps and the Specter screen locker");
 check(!diagnostics.includes("pkill") && !diagnostics.includes("update-grub") && !diagnostics.includes("pwsh") && diagnostics.includes("specter-ai-gateway.service"), "Live diagnostic tool avoids destructive or unavailable recovery actions");
-check(nativeHub.includes("specter-diagnostics") && nativeHub.includes("Open Diagnostics to inspect status") && !nativeHub.includes("Try the recovery app"), "Native app hub opens Diagnostics when local services are unavailable");
+check(nativeHub.includes("specter-launcher") && !nativeHub.includes("dolphin") && !nativeHub.includes("konsole") && !nativeHub.includes("plasma"), "Legacy hub shortcut now routes to the native launcher without KDE tools");
 check(optionalToolsHook.includes("bind9-dnsutils") && !optionalToolsHook.includes("scrcpy"), "Optional tool hook uses packages available in Debian Trixie");
 
 console.log(`\nAudit finished with ${issues} issue(s).`);

@@ -33,7 +33,7 @@ def _request(entity: str, method: str, record_id: str = "", payload: dict[str, A
     if not backend:
         return 503, {"error": "Specter Cloud is not configured on this system."}
     if not session:
-        return 401, {"error": "Sign in with Specter ID to use the cloud CRM."}
+        return 401, {"error": "Sign in to your Specter Account to use the cloud CRM."}
 
     table = ENTITIES[entity][0]
     params = {"select": "*", "owner_id": f"eq.{session['user']['id']}", "order": "updated_at.desc"}

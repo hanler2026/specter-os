@@ -120,6 +120,13 @@ def main() -> None:
             ROOT / "os" / "config" / "hooks" / "live" / "0120-configure-specter.hook.chroot",
             ROOT / "os" / "config" / "includes.chroot" / "etc" / "systemd" / "user" / "specter-ai-gateway.service",
             ROOT / "os" / "config" / "includes.chroot" / "usr" / "share" / "wayland-sessions" / "specter.desktop",
+            ROOT / "os" / "config" / "includes.chroot" / "usr" / "local" / "bin" / "specter-lock",
+            ROOT / "os" / "config" / "includes.chroot" / "etc" / "skel" / ".config" / "labwc" / "rc.xml",
+            ROOT / "os" / "config" / "includes.chroot" / "usr" / "share" / "applications" / "specter-files.desktop",
+            ROOT / "specter-ui" / "native" / "shell.py",
+            ROOT / "specter-ui" / "native" / "launcher.py",
+            ROOT / "specter-ui" / "native" / "files.py",
+            ROOT / "specter-ui" / "native" / "settings.py",
             ROOT / "os" / "config" / "includes.chroot" / "usr" / "share" / "backgrounds" / "specter-liquid-glass.svg",
             ROOT / "os" / "config" / "includes.chroot" / "usr" / "local" / "bin" / "specter-diagnostics",
             ROOT / "Dockerfile.builder",
@@ -134,29 +141,23 @@ def main() -> None:
         assert not (ROOT / "os" / "config" / "hooks" / "live" / "0110-install-ollama.hook.chroot").exists()
         assert "specter-session-init" not in (ROOT / "os" / "config" / "hooks" / "live" / "0120-configure-specter.hook.chroot").read_text(encoding="utf-8")
 
-        # 5. Exercise supported Plasma integrations without touching the host desktop.
+        # 5. Exercise stored wallpaper preferences and supported session controls.
         wallpaper_dir = Path(tmp) / "wallpapers"
         wallpaper_dir.mkdir()
         wallpaper_file = wallpaper_dir / "spectre-mountain-gold.jpg"
         wallpaper_file.write_bytes(b"test image placeholder")
         with (
             patch.object(system_ops.platform, "system", return_value="Linux"),
-            patch.object(system_ops.shutil, "which", return_value="/usr/bin/plasma-apply-wallpaperimage"),
+            patch.object(system_ops.shutil, "which", return_value="/usr/bin/specter-lock"),
             patch.object(system_ops, "WALLPAPER_DIR", wallpaper_dir),
-            patch.object(system_ops, "_run", return_value=(0, "", "")) as run,
+            patch.object(system_ops.subprocess, "Popen") as popen,
             patch.object(system_ops.Path, "home", return_value=Path(tmp)),
         ):
             wallpaper_result = system_ops.set_wallpaper(str(wallpaper_file))
             assert wallpaper_result["ok"] and wallpaper_result["applied"] is True
-            assert run.call_args.args[0] == [
-                "/usr/bin/plasma-apply-wallpaperimage",
-                "-f",
-                "preserveAspectCrop",
-                str(wallpaper_file),
-            ]
             lock_result = system_ops.power_action("lock")
             assert lock_result["ok"]
-            assert run.call_args.args[0] == ["loginctl", "lock-session"]
+            assert popen.call_args.args[0] == ["/usr/bin/specter-lock"]
             trackpad_result = system_ops.toggle_trackpad(tap_to_click=True)
             assert not trackpad_result["ok"] and "not connected" in trackpad_result["error"]
 

@@ -35,7 +35,7 @@ function setNotice(message, showLink = false) {
     box.append(" ");
     const link = document.createElement("a");
     link.href = "/?tab=accounts";
-    link.textContent = "Open Spectre ID settings.";
+    link.textContent = "Open Specter Account settings.";
     box.append(link);
   }
   box.classList.remove("hidden");
@@ -50,11 +50,11 @@ async function loadCrm() {
   const userChip = document.getElementById("crm-user");
   if (!session.ok || !session.data.authenticated) {
     userChip.textContent = "Offline profile";
-    setNotice("Sign in with a Spectre ID to open your cloud CRM. Any email provider works; this is not an email inbox.", true);
+    setNotice("Sign in to your Specter Account to open your cloud CRM. You can use an email address from any provider; this does not create an inbox.", true);
     renderAll();
     return;
   }
-  userChip.textContent = session.data.user.email || session.data.display_name || "Spectre ID";
+  userChip.textContent = session.data.user.email || session.data.display_name || "Specter Account";
 
   const results = await Promise.all(Object.keys(data).map(async (entity) => [entity, await api(`/api/crm/${entity}`)]));
   const failed = results.find(([, result]) => !result.ok);
@@ -63,7 +63,7 @@ async function loadCrm() {
     const message = result.data.error || `Could not load ${entity}.`;
     const migrationMissing = result.status === 404 || result.status === 400 || /relation .* does not exist|schema cache/i.test(message);
     setNotice(migrationMissing
-      ? "The CRM database is not installed in Specter Cloud yet. Run supabase/migrations/002_specter_crm.sql in the Supabase SQL Editor, then refresh."
+      ? "The cloud CRM is not set up yet. Ask your Specter administrator to finish setup, then refresh."
       : message);
     renderAll();
     return;

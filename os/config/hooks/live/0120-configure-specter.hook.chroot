@@ -29,16 +29,14 @@ set_os_release_field ID "specter"
 set_os_release_field ID_LIKE "debian"
 set_os_release_field HOME_URL "https://github.com/hanler2026/specter-os"
 
-# LightDM authenticates the local Linux account before starting native Plasma Wayland.
+# LightDM authenticates the local Linux account before starting the Specter Wayland session.
 mkdir -p /etc/lightdm/lightdm.conf.d /etc/lightdm/lightdm-gtk-greeter.conf.d
 cat > /etc/lightdm/lightdm.conf.d/60-specter.conf <<'EOF'
 [Seat:*]
 greeter-session=lightdm-gtk-greeter
 user-session=specter
 allow-guest=false
-autologin-user=specter
-autologin-user-timeout=0
-autologin-session=specter
+autologin-user=
 EOF
 cat > /etc/lightdm/lightdm-gtk-greeter.conf.d/60-specter.conf <<'EOF'
 [greeter]
@@ -48,9 +46,14 @@ user-background=false
 hide-user-image=false
 show-manual-login=true
 indicators=~clock;~power;~session;~language;
+theme-name=Adwaita-dark
+icon-theme-name=Adwaita
+font-name=Inter 11
+clock-format=%A, %d %B %Y  %H:%M
 EOF
-mkdir -p /usr/share/wayland-sessions
+mkdir -p /usr/share/wayland-sessions /etc/skel/.config/labwc
 chmod +x /usr/local/bin/specter-session
+chmod +x /etc/skel/.config/labwc/autostart /usr/local/bin/specter-lock
 systemctl enable lightdm.service || true
 if [ -e /lib/systemd/system/lightdm.service ]; then
   ln -sfn /lib/systemd/system/lightdm.service /etc/systemd/system/display-manager.service
@@ -63,6 +66,10 @@ visudo -cf /etc/sudoers.d/99-specter-nopasswd || rm -f /etc/sudoers.d/99-specter
 # Install Specter command-line entry points and native desktop applications.
 chmod +x /opt/specter/specter-ai/cli.py /opt/specter/specter-ai/gateway.py \
   /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-session \
+  /opt/specter/specter-ui/native/shell.py \
+  /opt/specter/specter-ui/native/launcher.py \
+  /opt/specter/specter-ui/native/files.py \
+  /opt/specter/specter-ui/native/settings.py \
   /usr/local/bin/specter-diagnostics /usr/local/bin/spectre-dev \
   /opt/specter/specter-ui/native/welcome.py \
   /opt/specter/specter-ui/native/hub.py
@@ -70,24 +77,29 @@ ln -sf /opt/specter/specter-ai/cli.py /usr/local/bin/specter-ai
 ln -sf /opt/specter/specter-bridge/specter_app.py /usr/local/bin/specter-app
 ln -sf /opt/specter/specter-ui/native/welcome.py /usr/local/bin/specter-welcome
 ln -sf /opt/specter/specter-ui/native/hub.py /usr/local/bin/specter-hub
+ln -sf /opt/specter/specter-ui/native/launcher.py /usr/local/bin/specter-launcher
+ln -sf /opt/specter/specter-ui/native/files.py /usr/local/bin/specter-files
+ln -sf /opt/specter/specter-ui/native/settings.py /usr/local/bin/specter-settings
+ln -sf /opt/specter/specter-ui/native/shell.py /usr/local/bin/specter-shell
 cp /opt/specter/specter-bridge/specter-bridge.desktop /usr/share/applications/specter-bridge.desktop
 cat > /usr/share/applications/specter-hub.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Version=1.0
 Name=Specter Hub
-Comment=Open the Specter desktop tools prototype
+Comment=Compatibility shortcut to the Specter app launcher
 Exec=/usr/local/bin/specter-hub
 Icon=/usr/share/pixmaps/spectre/spectre-emblem.png
 Terminal=false
 Categories=Utility;
+NoDisplay=true
 EOF
 cat > /usr/share/applications/specter-welcome.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Version=1.0
 Name=Specter Welcome and Account
-Comment=Manage the local Specter profile and Specter ID
+Comment=Manage your Specter Account
 Exec=/usr/local/bin/specter-welcome --accounts
 Icon=/usr/share/pixmaps/spectre/spectre-emblem.png
 Terminal=false

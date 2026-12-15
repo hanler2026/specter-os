@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Specter App Launcher
+Comment=Search and open installed applications
+Exec=/usr/local/bin/specter-launcher
+Icon=system-search
+Terminal=false
+Categories=Utility;
+NoDisplay=true

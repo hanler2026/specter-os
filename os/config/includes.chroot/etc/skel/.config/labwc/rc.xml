@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <keyboard>
+    <default />
+    <keybind key="W-space">
+      <action name="Execute" command="specter-launcher" />
+    </keybind>
+    <keybind key="W-e">
+      <action name="Execute" command="specter-files" />
+    </keybind>
+    <keybind key="W-i">
+      <action name="Execute" command="specter-settings" />
+    </keybind>
+    <keybind key="W-l">
+      <action name="Execute" command="specter-lock" />
+    </keybind>
+    <keybind key="W-Return">
+      <action name="Execute" command="foot" />
+    </keybind>
+  </keyboard>
+</labwc_config>

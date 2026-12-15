@@ -1,0 +1,13 @@
+border.width: 2
+window.active.title.bg.color: #111216
+window.inactive.title.bg.color: #18191d
+window.active.border.color: #D99C22
+window.inactive.border.color: #51452C
+window.active.label.text.color: #F8F4EB
+window.inactive.label.text.color: #C5C0B5
+window.active.button.unpressed.image.color: #F8F4EB
+window.inactive.button.unpressed.image.color: #C5C0B5
+menu.items.bg.color: #111216
+menu.items.text.color: #F8F4EB
+menu.items.active.bg.color: #563B10
+menu.items.active.text.color: #FFC63E

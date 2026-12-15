@@ -45,7 +45,7 @@ The boot and login presentation will be branded, while the kernel, boot services
 
 - Reuse GRUB, initramfs-tools, systemd, PAM, logind, udev, and Plymouth.
 - Create a Specter Plymouth theme and a first-party login design that authenticates local machine accounts through PAM.
-- Keep local OS login independent of Specter ID. A cloud-account password must never be written to the Linux password database or used as the machine's PAM password.
+- Keep local device login independent of a Specter Account. A cloud-account password must never be written to the Linux password database or used as the machine's PAM password.
 - A branded login screen does not have to replace PAM or the display-manager protocol. First use an established session manager, then replace its visible greeter with Specter's own interface once the login flow is stable.
 - The installed system must create a real local user with an installer-chosen password. The live USB's documented demonstration credentials must never become the installed account's credentials.
 
@@ -99,7 +99,7 @@ The current GTK welcome and hub windows are useful first-party prototypes, not a
 ### 7. Accounts, identity, and CRM
 
 - **Machine identity:** local Linux users, authenticated by PAM. This allows sign-in and recovery even without internet.
-- **Specter ID:** optional cloud identity for sync and cloud CRM. The current Supabase integration is an application sign-in prototype; a Gmail, Yahoo, or other address is only an identity/login address. It does not create an inbox or a Specter-hosted mailbox.
+- **Specter Account:** optional cloud identity for sync and cloud CRM. The current hosted identity integration is an application sign-in feature in progress; a Gmail, Yahoo, or other address is only an identity/login address. It does not create an inbox or a Specter-hosted mailbox.
 - **CRM:** cloud data is scoped to the authenticated user with Supabase row-level security. The current SQL migrations and Python client are a foundation, not a finished native CRM product.
 - **Email:** sending mail, receiving mail, account recovery mail, and providing @specter addresses require a separately operated mail service and delivery configuration. They are outside the current OS image.
 - **Credential separation:** never store service-role keys in the image or desktop app; never persist a user's cloud password in local profile files. Supabase email-confirmation behavior is a project setting. Turning confirmation off can simplify development, but a public service needs a deliberate verification and recovery policy.
@@ -187,9 +187,9 @@ Publish the supported hardware list, installation guide, release artifacts, chec
 
 ## Current project status
 
-The repository is a prototype, not yet the target OS described above. Its current package list selects KDE Plasma Wayland and LightDM; the session wrapper starts Plasma. This is a native desktop, but it is still a third-party desktop and does not satisfy the Specter-owned compositor/shell requirement. The repo does not yet contain a custom compositor, desktop shell, complete first-party system service layer, signed Specter package repository, or validated installer/recovery release.
+The repository is an early developer image, not yet the target OS described above. The current working tree replaces the former KDE Plasma session with a Labwc Wayland compositor and a first-party GTK Layer Shell desktop, app launcher, Files, and Settings. This source has not yet passed a new GitHub ISO build or physical boot test. Labwc remains an interim compositor: Specter does not yet own the compositor, a complete system-service layer, signed package repositories, a validated installer, or recovery/release support.
 
-The old Chromium desktop HTML remains in the repository as a prototype and design material. It is not the target session. The current GTK welcome/hub, Python system gateway, Supabase authentication/CRM, and trading/mobile/studio modules need to be treated according to their maturity, not as proof that the OS features are production-ready.
+The old Chromium desktop remains in the repository for web-app development, not as the desktop session. Some Specter account, CRM, store, and AI views still use web UI and are not yet first-party native applications. The Python gateway, cloud identity/CRM, mobile, trading, and studio modules each need to be judged by their actual implementation and validation status, not by the product mockups.
 
 ## References
 

@@ -1,0 +1,9 @@
+#!/bin/sh
+
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+  dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE || true
+fi
+
+if command -v lxqt-policykit-agent >/dev/null 2>&1; then
+  lxqt-policykit-agent >/dev/null 2>&1 &
+fi

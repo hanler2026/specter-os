@@ -1,22 +1,23 @@
 # Specter OS
 
-Specter OS is being engineered as a native desktop operating system built on Debian. The product goal is an original Specter boot/login experience, Wayland compositor and desktop shell, system services, native applications, application catalogue, updates, and recovery tools, with Debian/Linux providing the kernel, drivers, and proven low-level services underneath.
+Specter OS is being engineered as a native desktop operating system with a Specter-owned user experience, built on the Linux kernel and Debian’s hardware and package foundations. The desktop must start directly into the Specter session; a browser page is not the desktop.
 
-The project is currently a prototype. The image configuration still uses KDE Plasma Wayland and LightDM; the repo does not yet contain the Specter compositor, shell, complete system-service layer, signed package repository, or a validated installer. The older HTML desktop remains as a prototype only. Chromium is not the target desktop shell.
+The current AMD64 developer image uses LightDM for the local login, Labwc as its Wayland compositor, and a first-party GTK Layer Shell desktop with Specter wallpaper, panel, app rail, live system cards, dock, launcher, Files, and Settings. The session no longer installs or starts KDE Plasma. Labwc is a compositor underneath the Specter session; it does not provide the visible Specter shell. The longer-term architecture still calls for a Specter-owned compositor after its hardware, window-management, security, accessibility, and recovery requirements are met.
 
 Read the [architecture blueprint](docs/architecture/SPECTER_OS_ARCHITECTURE.md) for the product design and delivery phases. The [repository audit](docs/REPOSITORY_AUDIT.md) records current inconsistencies and implementation gaps.
 
-## Current prototype
+## Current implementation
 
 - Debian 13 Trixie live-build configuration, targeting AMD64.
-- LightDM login and a Plasma Wayland session as a temporary native desktop baseline.
-- First-party GTK welcome and app-hub prototypes.
+- LightDM local login followed by a first-party GTK Layer Shell desktop session on Wayland.
+- Native Specter Files and Settings apps, an installed-app launcher, app dock, status cards, wallpaper, and keyboard shortcuts.
 - Supabase email/password login and a starter cloud CRM backed by user-scoped row-level security.
-- Local Python gateway and system-control prototypes.
+- Local Python account/CRM gateway. Some account, CRM, store, and AI views still use web UI and are not yet native Specter applications.
 - Supplied Specter branding, wallpapers, and desktop/login/settings mockups.
-- Wine, Flatpak, Waydroid, AI, mobile, trading, and developer integrations exist at varying prototype maturity. Waydroid is not installed in the base image. They are not a promise that every Windows, Android, macOS, or iOS app works.
+- Installer, first-run local-user setup, signed update and app repositories, complete display controls, and the final Specter compositor are not implemented yet. The image is a live session and does not persist installed-system changes by default.
+- Wine, Flatpak, AI, mobile, trading, and developer integrations have different levels of completion. Waydroid is not installed in the base image. Compatibility does not mean every Windows, Android, macOS, or iOS app will run.
 
-The live USB automatically enters a temporary local `specter` Linux session. That local account is separate from Specter ID. A Gmail/Yahoo/other email address can be used later in the Specter account app; it does not provide a Specter mailbox. The repository does not contain a Specter mail service.
+The live USB uses the temporary device login `specter` / `live`. This is separate from a Specter Account. An email address can be used in the cloud account app; this project does not provide an email inbox or mail server.
 
 ## Image build
 
@@ -30,37 +31,37 @@ On Windows, use Docker Desktop or WSL2 with a Linux distribution:
 
     .\scripts\build-windows.ps1
 
-The helper writes a developer ISO and SHA-256 file under dist/. The repository currently configures Debian Installer as none and does not include an installer. Installation is not supported until an installer has been implemented and validated.
+The helper writes a developer ISO and SHA-256 file under dist/. The image does not include an installer or permanent local-user setup; it is for live-session testing only.
 
 After downloading the ISO and checksum together, verify them from the folder containing both files with `sha256sum -c specter-os-*.sha256`.
 
-The live preview should open the desktop automatically as the temporary `specter` Linux user. If a login prompt appears, the fallback Debian Live demonstration credentials are username `specter` and password `live`. They are local Linux credentials, not a Specter ID or Supabase password, and this image does not install an operating system or create a permanent user.
+The live preview uses username `specter` and password `live` for its temporary device session. They are not Specter Account credentials.
 
-GitHub Actions contains the **Build Specter OS Prototype ISO** workflow. It runs repository and Debian package-index checks before the image build, verifies the ISO checksum, and publishes the ISO, checksum, and build metadata as the `specter-os-prototype-iso` artifact. Pushing changes does not mean the image has been built, booted, or hardware-tested; review that workflow's logs and artifact. This image still opens a Plasma desktop while the Specter compositor and shell are being engineered.
+GitHub Actions contains the **Build Specter OS Developer ISO** workflow. It runs repository and package-index checks, builds the live image, verifies the checksum, and publishes the ISO, checksum, and build metadata as the `specter-os-developer-iso` artifact. A passing build does not by itself confirm successful boot on physical hardware; use the Actions run and artifact for each revision, then boot that exact image.
 
 ## Supabase setup
 
-The image reads only the public Supabase project URL and anon key from os/config/includes.chroot/etc/specter/cloud.json. After the desktop starts, the local account app sends email/password requests to Supabase Auth; a successful session then authorizes CRM requests protected by the SQL row-level security policies. This does not authenticate the Linux desktop session. Never include service-role or secret keys in the image, app bundle, repository, or browser code.
+The image reads only the public authentication endpoint URL and client key from os/config/includes.chroot/etc/specter/cloud.json. After the desktop starts, the account app sends email/password requests to the configured cloud identity service; a successful session authorizes CRM requests protected by row-level security. This does not authenticate the device login. Never include service-role or secret keys in the image, app bundle, repository, or browser code.
 
-For a new project, apply these migrations in order in the Supabase SQL Editor:
+For a new cloud project, apply these migrations in order in the SQL editor:
 
     supabase/migrations/001_init_spectre_cloud.sql
     supabase/migrations/002_specter_crm.sql
     supabase/migrations/003_private_profiles.sql
 
-If migration 001 is already installed, apply 002 and 003. The GitHub ISO workflow does not deploy these migrations or change Supabase Auth settings; the cloud schema must be applied in the Supabase project. Signup requires network access and a configured Supabase project. Email confirmation depends on Supabase Auth settings; the repo does not provide SMTP or a mailbox service. Specter ID is cloud-app identity and does not replace the local Linux user/password.
+If migration 001 is already installed, apply 002 and 003. The GitHub ISO workflow does not deploy cloud migrations or change hosted authentication settings. Signup needs a reachable configured service. Email confirmation depends on that service’s settings; this project does not provide SMTP or a mailbox service. Cloud identity does not replace the local device login.
 
-## Run the web prototype
+## Run the web development preview
 
     python .\specter-ui\launch_preview.py
 
-This previews the current web UI and local gateway. It does not emulate system boot, the native desktop, installer, kernel, or hardware support.
+This runs the web UI and local gateway for development. It does not emulate system boot, the native desktop, installer, or hardware support.
 
 ## Project map
 
 - os/: Debian live-build configuration, package list, boot branding, and build hooks
-- specter-ui/: native GTK prototypes and web UI prototypes
-- specter-ai/: local gateway, account/CRM clients, AI, and system-control prototypes
+- specter-ui/: native desktop/session apps and separate web app views
+- specter-ai/: local gateway, account/CRM clients, AI, and system-control integrations
 - supabase/: cloud schema migrations and policies
 - specter-bridge/: compatibility launcher prototype
 - specter-mobile/: optional mobile companion project

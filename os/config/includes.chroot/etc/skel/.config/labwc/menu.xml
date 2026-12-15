@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<openbox_menu>
+  <menu id="root-menu" label="Specter OS">
+    <item label="Applications"><action name="Execute" command="specter-launcher" /></item>
+    <item label="Files"><action name="Execute" command="specter-files" /></item>
+    <item label="Settings"><action name="Execute" command="specter-settings" /></item>
+    <item label="Terminal"><action name="Execute" command="foot" /></item>
+    <separator />
+    <item label="Lock screen"><action name="Execute" command="specter-lock" /></item>
+    <item label="Exit session"><action name="Exit" /></item>
+  </menu>
+</openbox_menu>

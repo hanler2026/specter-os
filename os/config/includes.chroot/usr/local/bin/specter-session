@@ -1,2 +1,12 @@
 #!/bin/sh
-exec startplasma-wayland "$@"
+set -eu
+
+export XDG_CURRENT_DESKTOP=Specter
+export XDG_SESSION_DESKTOP=specter
+export XDG_SESSION_TYPE=wayland
+export DESKTOP_SESSION=specter
+export GDK_BACKEND=wayland
+export QT_QPA_PLATFORM=wayland
+export MOZ_ENABLE_WAYLAND=1
+
+exec /usr/bin/labwc --session /usr/local/bin/specter-shell "$@"

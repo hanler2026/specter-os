@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+LOCKER="$(command -v swaylock || true)"
+if [ -z "$LOCKER" ]; then
+  echo "Specter screen lock is unavailable: swaylock is not installed." >&2
+  exit 1
+fi
+
+exec "$LOCKER" \
+  --image /usr/share/backgrounds/spectre/spectre-mountain-gold.jpg \
+  --scaling fill \
+  --clock \
+  --indicator \
+  --ring-color D99C22 \
+  --key-hl-color FFC63E \
+  --inside-color 111216CC \
+  --line-color 00000000 \
+  --separator-color 00000000

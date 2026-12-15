@@ -1,4 +1,4 @@
-# Specter OS Trixie live preview. KDE Plasma Wayland is temporary; the target is Specter's own shell.
+# Specter OS Trixie live preview. Labwc supplies the private Wayland compositor; Specter owns the visible shell.
 
 # Live boot, local login, boot menu, and networking
 live-boot
@@ -38,20 +38,16 @@ firmware-misc-nonfree
 firmware-sof-signed
 bluez-firmware
 
-# Temporary native desktop baseline and Specter GTK prototypes
-kde-plasma-desktop
-systemsettings
-dolphin
-konsole
-plasma-discover
-plasma-nm
-plasma-pa
-plasma-systemmonitor
-bluedevil
-kwin-wayland
+# Specter Wayland session and native shell components
+labwc
+gir1.2-gtklayershell-0.1
+network-manager-gnome
+foot
+swaylock
 xwayland
 dbus-user-session
 qtwayland5
+xdg-utils
 python3-gi
 gir1.2-gtk-3.0
 vlc

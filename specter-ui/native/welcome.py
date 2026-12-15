@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native first-run and Specter ID window for the Specter Plasma desktop."""
+"""Native first-run and Specter Account window for the current desktop."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ class SpecterWelcome(Gtk.Application):
     def do_activate(self) -> None:
         apply_style()
         self.window = Gtk.ApplicationWindow(application=self)
-        self.window.set_title("Specter ID" if self.account_mode else "Welcome to Specter OS")
+        self.window.set_title("Specter Account" if self.account_mode else "Welcome to Specter OS")
         self.window.set_default_size(760, 630 if not self.account_mode else 560)
         self.window.set_position(Gtk.WindowPosition.CENTER)
         self.window.set_icon_from_file("/usr/share/pixmaps/spectre/spectre-emblem.png")
@@ -92,7 +92,7 @@ class SpecterWelcome(Gtk.Application):
         heading = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         title = Gtk.Label(xalign=0)
         title.set_markup('<span class="specter-title">SPECTER OS</span>')
-        subtitle = Gtk.Label(label="A native Linux desktop built on Debian", xalign=0)
+        subtitle = Gtk.Label(label="Your Specter device and connected account", xalign=0)
         subtitle.get_style_context().add_class("specter-muted")
         heading.pack_start(title, False, False, 0)
         heading.pack_start(subtitle, False, False, 0)
@@ -101,13 +101,13 @@ class SpecterWelcome(Gtk.Application):
 
         if self.account_mode:
             intro = Gtk.Label(
-                label="Specter ID syncs your account and CRM sign-in. It does not create an email inbox.",
+                label="Sign in to your Specter Account to sync your profile and use cloud apps. This does not create an email inbox.",
                 xalign=0,
                 wrap=True,
             )
         else:
             intro = Gtk.Label(
-                label="Sign in with a Specter ID, or continue with an offline profile. Your Linux sign-in is managed separately at the login screen.",
+                label="Create a Specter Account to sync your profile and use cloud apps, or continue offline. Your device login works separately.",
                 xalign=0,
                 wrap=True,
             )
@@ -124,7 +124,7 @@ class SpecterWelcome(Gtk.Application):
         self.email.set_placeholder_text("Email address (Gmail, Yahoo, or another provider)")
         self.email.set_input_purpose(Gtk.InputPurpose.EMAIL)
         self.password = Gtk.Entry()
-        self.password.set_placeholder_text("Specter ID password")
+        self.password.set_placeholder_text("Specter Account password")
         self.password.set_visibility(False)
         self.password.set_input_purpose(Gtk.InputPurpose.PASSWORD)
 
@@ -162,7 +162,7 @@ class SpecterWelcome(Gtk.Application):
         outer.pack_start(actions, False, False, 0)
 
         signin = Gtk.Button(label="Sign in")
-        signup = Gtk.Button(label="Create Specter ID")
+        signup = Gtk.Button(label="Create Specter Account")
         signup.get_style_context().add_class("suggested-action")
         signin.connect("clicked", self.authenticate, "signin")
         signup.connect("clicked", self.authenticate, "signup")
@@ -195,7 +195,7 @@ class SpecterWelcome(Gtk.Application):
             self.email.set_text(profile.get("email", ""))
         session_status, session = request("/api/account/session")
         if session_status < 300 and session.get("authenticated"):
-            self.status.set_text(f"Signed in as {session.get('user', {}).get('email', 'Specter ID')}.")
+            self.status.set_text(f"Signed in as {session.get('user', {}).get('email', 'Specter Account')}.")
         elif status == 0:
             self.status.set_text(result.get("error", "Specter services are not ready."))
 
@@ -205,7 +205,7 @@ class SpecterWelcome(Gtk.Application):
         if not email or len(password) < 8:
             self.status.set_text("Enter your email and a password of at least 8 characters.")
             return
-        self.status.set_text("Connecting to Specter ID…")
+        self.status.set_text("Connecting to your Specter Account…")
         _status, result = request(
             "/api/account/auth",
             "POST",
@@ -218,9 +218,9 @@ class SpecterWelcome(Gtk.Application):
         )
         self.password.set_text("")
         if result.get("ok"):
-            self.status.set_text(result.get("message", "Signed in to Specter ID."))
+            self.status.set_text(result.get("message", "Signed in to your Specter Account."))
             return
-        self.status.set_text(result.get("error", "Could not sign in to Specter ID."))
+        self.status.set_text(result.get("error", "Could not sign in to your Specter Account."))
 
     def continue_offline(self, _button: Gtk.Button) -> None:
         _status, result = request(

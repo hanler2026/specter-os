@@ -1,0 +1,5 @@
+[Default Applications]
+inode/directory=specter-files.desktop
+x-scheme-handler/http=spectre-browser.desktop
+x-scheme-handler/https=spectre-browser.desktop
+text/html=spectre-browser.desktop

@@ -208,7 +208,7 @@ def specter_cloud_auth(action: str, email: str = "", password: str = "", display
             _auth_request(f"{backend['url']}/auth/v1/logout", backend["key"], {}, session["access_token"])
         clear_cloud_session()
         saved = save_profile(account_type="local", mark_setup_complete=False)
-        return 200, {"ok": True, "message": "Signed out of Specter ID.", "profile": saved["profile"]}
+        return 200, {"ok": True, "message": "Signed out of your Specter Account.", "profile": saved["profile"]}
 
     if action not in ("signin", "signup"):
         return 400, {"ok": False, "error": "Choose sign in or create account."}
@@ -216,7 +216,7 @@ def specter_cloud_auth(action: str, email: str = "", password: str = "", display
         return 400, {"ok": False, "error": "Email and password are required."}
     backend = _load_cloud_backend()
     if not backend:
-        return 503, {"ok": False, "error": "Specter ID is not configured. Continue offline or configure the public Supabase URL and anon key."}
+        return 503, {"ok": False, "error": "Specter Account services are unavailable on this image. Continue offline or try again later."}
 
     endpoint = "/auth/v1/signup" if action == "signup" else "/auth/v1/token?grant_type=password"
     payload: dict[str, Any] = {"email": email.strip(), "password": password}
@@ -225,7 +225,22 @@ def specter_cloud_auth(action: str, email: str = "", password: str = "", display
     status, data = _auth_request(f"{backend['url']}{endpoint}", backend["key"], payload)
     if status >= 300:
         message = data.get("msg") or data.get("message") or data.get("error_description") or data.get("error") or "Authentication failed."
-        return status, {"ok": False, "error": str(message)}
+        normalized = str(message).lower()
+        if status == 429:
+            safe_message = "Too many attempts. Wait a little, then try again."
+        elif action == "signin" and status in (400, 401):
+            safe_message = "That email and password could not be verified. Check your details and email confirmation, then try again."
+        elif action == "signup" and any(word in normalized for word in ("already registered", "already exists", "user exists")):
+            safe_message = "An account with this email already exists. Try signing in instead."
+        elif action == "signup" and "email" in normalized:
+            safe_message = "Check the email address and try again."
+        elif action == "signup" and "password" in normalized:
+            safe_message = "Choose a stronger password and try again."
+        elif status >= 500:
+            safe_message = "Specter Account services are temporarily unavailable. Try again later."
+        else:
+            safe_message = "We could not complete that request. Check your details and try again."
+        return status, {"ok": False, "error": safe_message}
 
     session = _save_cloud_session(data)
     if not session:
@@ -233,16 +248,16 @@ def specter_cloud_auth(action: str, email: str = "", password: str = "", display
             return 202, {
                 "ok": False,
                 "requires_email_confirmation": True,
-                "error": "Your Specter ID was created, but Supabase has email confirmation enabled. Disable Confirm email in Supabase Auth settings, or verify the address before signing in.",
+                "error": "Your Specter Account was created. Check your email for a confirmation link, then sign in.",
             }
-        return 502, {"ok": False, "error": "Authentication returned no active session. Check the Supabase Auth settings."}
+        return 502, {"ok": False, "error": "Your account could not be signed in. Check your connection and try again."}
 
     user = session["user"]
     user_meta = (data.get("user") or {}).get("user_metadata") or {}
     name = display_name.strip() or user_meta.get("display_name") or email.split("@", 1)[0]
     saved = save_profile(display_name=name, email=user.get("email", email.strip()), account_type="specter_id", mark_setup_complete=False)
     _upsert_cloud_profile(backend, session, name)
-    return 200, {"ok": True, "mode": "specter_id", "message": "Specter ID is signed in on this device.", "profile": saved["profile"]}
+    return 200, {"ok": True, "mode": "specter_id", "message": "Your Specter Account is signed in on this device.", "profile": saved["profile"]}
 
 
 def _upsert_cloud_profile(backend: dict[str, str], session: dict[str, Any], display_name: str) -> None:

@@ -893,7 +893,7 @@ document.getElementById("acc-signin-btn").onclick = async () => {
   const password = document.getElementById("acc-pass").value;
   const res = await api("/api/account/auth", "POST", { action: "signin", email, password });
   document.getElementById("acc-status").textContent = res.ok && res.data.ok
-    ? res.data.message || "Signed in to Specter ID!"
+    ? res.data.message || "Signed in to your Specter Account!"
     : `Sign-in error: ${res.data.error || "Check credentials"}`;
   document.getElementById("acc-pass").value = "";
   await refresh();
@@ -905,7 +905,7 @@ document.getElementById("acc-signup-btn").onclick = async () => {
   const display_name = document.getElementById("acc-name").value.trim();
   const res = await api("/api/account/auth", "POST", { action: "signup", email, password, display_name });
   document.getElementById("acc-status").textContent = res.ok && res.data.ok
-    ? res.data.message || "Specter ID created!"
+    ? res.data.message || "Specter Account created!"
     : `Sign-up error: ${res.data.error || "Could not create account"}`;
   document.getElementById("acc-pass").value = "";
   await refresh();

@@ -74,10 +74,10 @@
         </div>
       </div>
 
-      <!-- STEP 4: SPECTER ID -->
+      <!-- STEP 4: SPECTER ACCOUNT -->
       <div id="step-4" class="wizard-step">
-        <div class="step-badge">Step 4 of 6 — Your Spectre ID</div>
-        <p class="muted">Use any email address as your Spectre ID, such as Gmail or Yahoo. This signs you in to Specter Cloud; it does not create an email inbox. You can also continue with an offline local profile.</p>
+        <div class="step-badge">Step 4 of 6 — Your Specter Account</div>
+        <p class="muted">Use an email address from any provider to create your Specter Account and sync your profile with cloud apps. This does not create an email inbox. You can also continue with an offline local profile.</p>
         <input id="wiz-name" class="glass-input" placeholder="Full Name or Display Name" />
         <input id="wiz-email" class="glass-input" type="email" autocomplete="email" placeholder="Email address" />
         <input id="wiz-password" class="glass-input" type="password" autocomplete="new-password" placeholder="Password (at least 8 characters)" />
@@ -87,7 +87,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn-secondary" onclick="saveProfileStep('offline')">Continue offline</button>
             <button class="btn-secondary" onclick="saveProfileStep('signin')">Sign in</button>
-            <button class="btn-primary" onclick="saveProfileStep('signup')">Create Spectre ID</button>
+            <button class="btn-primary" onclick="saveProfileStep('signup')">Create Specter Account</button>
           </div>
         </div>
       </div>
@@ -182,10 +182,10 @@
         status.textContent = "Enter an email address and a password of at least 8 characters.";
         return;
       }
-      status.textContent = action === "signup" ? "Creating your Spectre ID..." : "Signing in...";
+      status.textContent = action === "signup" ? "Creating your Specter Account..." : "Signing in...";
       const res = await api("/api/account/auth", "POST", { action, email, password, display_name });
       document.getElementById("wiz-password").value = "";
-      if (!res.ok || !res.data.ok) { status.textContent = res.data.error || "Could not sign in to Specter Cloud."; return; }
+      if (!res.ok || !res.data.ok) { status.textContent = res.data.error || "Could not sign in to your Specter Account."; return; }
       goStep(5);
     }
     async function pickWall(path) {

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Specter OS Bootable ISO Builder (Debian live-build)
-# Produces a hybrid UEFI + BIOS live ISO prototype. Installation is not yet validated.
+# Produces a hybrid UEFI + BIOS developer live ISO. Installation is not yet supported.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OS_DIR="${ROOT_DIR}/os"
@@ -12,7 +12,7 @@ SUITE="${SPECTER_SUITE:-trixie}"
 ISO_NAME="specter-os-${VERSION}-amd64.iso"
 
 if [ "${SUITE}" != "trixie" ]; then
-  echo "Error: this prototype is configured and reviewed only for Debian Trixie." >&2
+  echo "Error: this image is configured and reviewed only for Debian Trixie." >&2
   exit 2
 fi
 
@@ -35,7 +35,7 @@ if [ ! -e /usr/share/syslinux/isolinux.bin ] && ! dpkg-query -W -f='${Status}' i
 fi
 
 echo "============================================================"
-echo " Building Specter OS ${VERSION} (Base: Debian ${SUITE})"
+echo " Building Specter OS ${VERSION} developer image"
 echo "============================================================"
 
 # Stage Specter OS custom software into the chroot overlay
@@ -70,7 +70,7 @@ lb config \
   --debian-installer none \
   --binary-images iso-hybrid \
   --bootloaders "grub-efi,syslinux" \
-  --bootappend-live "boot=live components quiet splash username=specter user-fullname=Specter_User hostname=specter-os persistence" \
+  --bootappend-live "boot=live components quiet splash noautologin username=specter user-fullname=Specter_User hostname=specter-os persistence" \
   --iso-application "Specter OS ${VERSION}" \
   --iso-volume "SPECTER_OS" \
   --apt-recommends true \

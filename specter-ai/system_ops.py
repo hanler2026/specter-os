@@ -1,4 +1,4 @@
-"""Linux desktop integrations; incomplete controls return explicit unsupported results."""
+"""Linux desktop integrations used by Specter OS services."""
 
 from __future__ import annotations
 
@@ -163,7 +163,7 @@ def toggle_trackpad(tap_to_click: bool | None = None, natural_scroll: bool | Non
     del tap_to_click, natural_scroll
     return {
         "ok": False,
-        "error": "Touchpad controls are not connected to the current Plasma session yet. Use System Settings > Mouse & Touchpad.",
+        "error": "Touchpad controls are not connected to Specter Settings yet.",
     }
 
 
@@ -172,10 +172,16 @@ def power_action(action: str) -> dict[str, Any]:
     if platform.system() != "Linux":
         return {"ok": False, "error": f"Power action '{action}' is only active on Specter OS Linux."}
     if action == "lock":
-        rc, out, err = _run(["loginctl", "lock-session"], timeout=10)
+        locker = shutil.which("specter-lock") or shutil.which("swaylock")
+        if not locker:
+            return {"ok": False, "error": "The Specter screen locker is not installed."}
+        try:
+            subprocess.Popen([locker], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            return {"ok": False, "error": f"Could not lock this session: {error}"}
         return {
-            "ok": rc == 0,
-            "message": out or err or "Session locked. Enter your Linux account password to return.",
+            "ok": True,
+            "message": "Screen locked. Enter your device password to return.",
         }
 
     mapping = {
@@ -193,7 +199,7 @@ def power_action(action: str) -> dict[str, Any]:
 
 def toggle_desktop_icons(show: bool) -> dict[str, Any]:
     del show
-    return {"ok": False, "error": "Desktop icon controls are not implemented in the current Plasma preview."}
+    return {"ok": False, "error": "Desktop icon controls are not available in this Specter session."}
 
 
 def set_wallpaper(wallpaper_path: str) -> dict[str, Any]:
@@ -201,21 +207,23 @@ def set_wallpaper(wallpaper_path: str) -> dict[str, Any]:
     if name not in WALLPAPER_NAMES:
         return {"ok": False, "error": "Choose one of the bundled Specter wallpapers."}
 
+    wallpaper_file = WALLPAPER_DIR / name
+    if platform.system() == "Linux" and not wallpaper_file.is_file():
+        return {"ok": False, "error": "The selected Specter wallpaper is missing from this image."}
+
     applied = False
     if platform.system() == "Linux":
-        wallpaper_file = WALLPAPER_DIR / name
-        command = shutil.which("plasma-apply-wallpaperimage")
-        if not command or not wallpaper_file.is_file():
-            return {"ok": False, "error": "The Plasma wallpaper service or bundled wallpaper is unavailable."}
-        rc, out, err = _run([command, "-f", "preserveAspectCrop", str(wallpaper_file)], timeout=15)
-        if rc != 0:
-            return {"ok": False, "error": err or out or "Plasma could not apply the wallpaper."}
-        applied = True
+        applied = True  # Specter Shell watches this per-user preference and updates its wallpaper surface.
 
     config_dir = Path.home() / ".config" / "specter-ai"
     config_dir.mkdir(parents=True, exist_ok=True)
     prefs_path = config_dir / "desktop.json"
-    prefs_path.write_text(json.dumps({"wallpaper": name}, indent=2), encoding="utf-8")
+    try:
+        prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        prefs = {}
+    prefs["wallpaper"] = name
+    prefs_path.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
     if os.name != "nt":
         try:
             os.chmod(prefs_path, 0o600)
@@ -225,7 +233,7 @@ def set_wallpaper(wallpaper_path: str) -> dict[str, Any]:
         "ok": True,
         "wallpaper": f"/assets/{name}",
         "applied": applied,
-        "message": "Wallpaper applied to the Plasma session." if applied else "Saved for the web prototype preview.",
+        "message": "Wallpaper saved. Specter Shell will apply it." if applied else "Wallpaper preference saved for the next Specter session.",
     }
 
 
@@ -242,10 +250,11 @@ def get_desktop_preferences() -> dict[str, str]:
 
 
 def launch_system_tool(tool: str) -> dict[str, Any]:
-    """Launch native Specter OS desktop tools (Task Manager, Display/Sound Settings, Files, Media)."""
+    """Launch Specter apps or the available native device-control tools."""
     tools = {
-        "task_manager": ["plasma-systemmonitor"],
-        "desktop_settings": ["systemsettings"],
+        "task_manager": ["foot", "-e", "top"],
+        "desktop_settings": ["specter-settings"],
+        "files": ["specter-files"],
         "audio_mixer": ["pavucontrol"],
         "bluetooth_manager": ["blueman-manager"],
         "specter_studio_ide": ["/usr/local/bin/specter-studio", "gui"],
