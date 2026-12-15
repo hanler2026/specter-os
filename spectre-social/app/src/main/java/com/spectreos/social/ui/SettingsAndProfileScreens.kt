@@ -1,9 +1,11 @@
 package com.spectreos.social.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -34,8 +36,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import com.spectreos.social.BuildConfig
+import com.spectreos.social.R
 import com.spectreos.social.data.ConversationItem
 import com.spectreos.social.data.NotificationItem
 import com.spectreos.social.ui.theme.*
@@ -65,9 +69,11 @@ fun DedicatedProfileScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MatteBlack)) {
+    BackHandler(onBack = onBack)
+
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1D150B), Color(0xFF0C0D12), MatteBlack)))) {
         Row(
-            Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().background(Color(0xD90A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
@@ -78,14 +84,22 @@ fun DedicatedProfileScreen(
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(15.dp)
         ) {
-            Box {
+            Box(
+                Modifier.clip(CircleShape).clickable {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            ) {
                 ProfileAvatarCircle(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 104.dp)
-                IconButton(
-                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.align(Alignment.BottomEnd).size(34.dp).background(MetallicGold, CircleShape)
-                ) { Icon(Icons.Default.PhotoCamera, "Change photo", tint = MatteBlack, modifier = Modifier.size(18.dp)) }
+            }
+            TextButton(
+                onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+            ) {
+                Icon(Icons.Default.PhotoCamera, null, tint = SoftGold, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Change profile photo", color = SoftGold, fontSize = 12.sp)
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -100,7 +114,6 @@ fun DedicatedProfileScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatGlassCard("Connections", "${state.connections.size}", Modifier.weight(1f))
                 StatGlassCard("Chats", "${state.conversations.size}", Modifier.weight(1f))
-                StatGlassCard("Version", BuildConfig.VERSION_NAME, Modifier.weight(1f))
             }
 
             if (photoError.isNotBlank()) Text(photoError, color = DangerRed, fontSize = 12.sp)
@@ -192,7 +205,11 @@ fun SettingsHubScreen(
 ) {
     var activeSection by rememberSaveable { mutableStateOf<String?>(null) }
 
-    Column(Modifier.fillMaxSize().background(MatteBlack)) {
+    BackHandler {
+        if (activeSection != null) activeSection = null else onBack()
+    }
+
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A130A), Color(0xFF0C0D12), MatteBlack)))) {
         Row(
             Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -214,7 +231,8 @@ fun SettingsHubScreen(
                 Triple("Appearance", "Liquid Glass & Black and Gold styling", Icons.Default.Palette),
                 Triple("Notifications", "Message and Moment alerts", Icons.Default.Notifications),
                 Triple("Storage and data", "Local media cache, offline Moments", Icons.Default.DataUsage),
-                Triple("App updates", "Current version v${BuildConfig.VERSION_NAME}", Icons.Default.SystemUpdate),
+                Triple("App updates", "Check for the latest Spectre Social release", Icons.Default.SystemUpdate),
+                Triple("About Spectre Social", "Version info, developer & mission", Icons.Default.Info),
                 Triple("Help and feedback", "Report an issue, contact Spectre, sign out", Icons.Default.HelpOutline)
             )
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -275,6 +293,27 @@ fun SettingsHubScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
                         ) { Text(if (state.checkingUpdate) "Checking..." else "Check for updates", fontWeight = FontWeight.SemiBold) }
+                    }
+                    "About Spectre Social" -> {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Spacer(Modifier.height(8.dp))
+                            Image(painterResource(R.drawable.spectre_logo), "Spectre Social", Modifier.size(72.dp))
+                            Text("Spectre Social", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text("Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", color = MetallicGold, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(4.dp))
+                            Surface(
+                                Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF14161D), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Developer", color = SoftGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Spectre Ecosystem · Designed and engineered for Spectre OS and Android.", color = TextPrimary, fontSize = 13.sp)
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                                    Text("Philosophy", color = SoftGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Limitless by Design. Private communication with Ghost Mode, ephemeral cloud media cleanup, and Universal Spectre ID.", color = TextMuted, fontSize = 12.sp)
+                                }
+                            }
+                        }
                     }
                     "Help and feedback" -> {
                         var fb by remember { mutableStateOf("") }
@@ -440,7 +479,8 @@ fun NotificationsScreen(
     notifications: List<NotificationItem>,
     onBack: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(MatteBlack)) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A130A), Color(0xFF0C0D12), MatteBlack)))) {
         Row(
             Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically

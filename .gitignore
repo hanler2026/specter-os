@@ -33,9 +33,11 @@ Spectre-Signing/
 .DS_Store
 Thumbs.db
 
-# Keep Spectre Social's local Gradle outputs out of source control.
+# Keep Spectre Social and Admin local Gradle outputs out of source control.
 /spectre-social/.gradle/
 /spectre-social/**/build/
+/spectre-admin/.gradle/
+/spectre-admin/**/build/
 
 # Supabase project credentials are ignored above. Version the SQL schema only.
 !supabase/

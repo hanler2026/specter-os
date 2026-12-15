@@ -20,6 +20,7 @@ Apply the scripts in this order when creating a fresh database:
 10. `009_spectre_social_full_suite.sql`
 11. `010_strict_username_guard.sql`
 12. `011_spectre_social_pro_fixes.sql`
+13. `012_spectre_admin_suite.sql`
 
 The two `002_` files predate a unified migration-numbering convention. Keep the
 order above for a new project; do not infer order by filename alone.

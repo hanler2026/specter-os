@@ -72,7 +72,8 @@ data class SocialUiState(
     val uploadingMoment: Boolean = false,
     val lockedConversationIds: Set<String> = emptySet(),
     val hasChatLockPin: Boolean = false,
-    val activeChatTheme: String = "obsidian"
+    val activeChatTheme: String = "obsidian",
+    val hasSeenWelcome: Boolean = true
 )
 
 class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
@@ -89,7 +90,8 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             presenceVisible = repo.cachedProfile()?.showActivity ?: true,
             readReceiptsVisible = repo.cachedProfile()?.showReadReceipts ?: true,
             lockedConversationIds = repo.lockedConversationIds(),
-            hasChatLockPin = repo.hasChatLockPin()
+            hasChatLockPin = repo.hasChatLockPin(),
+            hasSeenWelcome = repo.hasSeenWelcome()
         )
     )
     val state: StateFlow<SocialUiState> = _state.asStateFlow()
@@ -106,6 +108,22 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         if (repo.isSignedIn()) {
             refreshAll()
             startPresenceHeartbeat()
+        }
+    }
+
+    fun markWelcomeSeen() {
+        repo.markWelcomeSeen()
+        _state.value = _state.value.copy(hasSeenWelcome = true)
+    }
+
+    fun sendPasswordReset(identifier: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = repo.sendPasswordReset(identifier)
+            res.onSuccess {
+                onDone(true, "Password reset link sent. Check your email inbox.")
+            }.onFailure { err ->
+                onDone(false, err.message ?: "Could not send password reset email.")
+            }
         }
     }
 

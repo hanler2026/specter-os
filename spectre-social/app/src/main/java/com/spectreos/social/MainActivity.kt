@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,12 +95,19 @@ class MainActivity : ComponentActivity() {
 fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
     val context = LocalContext.current
     val state by vm.state.collectAsState()
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+    var authStartCreating by rememberSaveable { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showCreateMoment by rememberSaveable { mutableStateOf(false) }
     var showPeerProfile by rememberSaveable { mutableStateOf(false) }
+
+    // System Back on Moments/People tabs returns to Chats instead of closing app
+    BackHandler(enabled = state.signedIn && !showProfile && !showSettings && !showNotifications && !showCreateMoment && state.activeConversation == null && selectedTab != 0) {
+        selectedTab = 0
+    }
 
     // Chat Lock PIN state
     var pendingUnlockConv by remember { mutableStateOf<ConversationItem?>(null) }
@@ -124,10 +132,21 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(Color(0xFF181108), Color(0xFF08090C), MatteBlack, Color(0xFF11100C))))
+            .background(Brush.linearGradient(listOf(Color(0xFF23180A), Color(0xFF0E1017), Color(0xFF07080C), Color(0xFF16120B))))
     ) {
         when {
-            !state.signedIn -> AuthScreen(state, vm::signIn, vm::signUp, vm::checkUsernameAvailability)
+            !state.signedIn && !state.hasSeenWelcome -> SpectreWelcomeScreen(
+                onCreateAccount = { authStartCreating = true; vm.markWelcomeSeen() },
+                onSignIn = { authStartCreating = false; vm.markWelcomeSeen() }
+            )
+            !state.signedIn -> AuthScreen(
+                state = state,
+                initialCreating = authStartCreating,
+                onSignIn = vm::signIn,
+                onSignUp = vm::signUp,
+                onCheckUsername = vm::checkUsernameAvailability,
+                onForgotPassword = vm::sendPasswordReset
+            )
             state.profile?.accountStatus == "dormant" -> DormantAccountScreen(
                 state = state,
                 onActivate = vm::requestAccountReactivation,
@@ -209,9 +228,16 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                 ChatThreadScreen(
                     conv = active,
                     state = state,
+                    isLocked = active.id in state.lockedConversationIds,
+                    isMuted = vm.isChatMuted(active.id),
                     onBack = { showPeerProfile = false; vm.closeConversation() },
                     onOpenPeerProfile = { showPeerProfile = true },
                     onExpiry = { vm.setChatExpiryForConversation(active, it) },
+                    onToggleMute = { vm.setChatMuted(active.id, !vm.isChatMuted(active.id)) },
+                    onToggleLock = { requestToggleLock(active.id) },
+                    onClearChat = { vm.clearConversation(active) },
+                    onDeleteChat = { vm.deleteConversation(active) },
+                    onBlockPeer = { active.peerId?.let(vm::blockUser) },
                     onTyping = vm::setTyping,
                     onSend = vm::sendMessage,
                     onSendAttachment = vm::sendAttachment,
@@ -320,6 +346,9 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                 onDismiss = vm::dismissUpdateDialog
             )
         }
+        if (showSplash) {
+            SpectreSplashOverlay(onFinished = { showSplash = false })
+        }
     }
 }
 
@@ -389,17 +418,20 @@ private fun SocialTopBar(
             Text("Spectre Social", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, letterSpacing = 0.3.sp)
         }
         when (selectedTab) {
-            0 -> Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onProfile)
-            ) {
-                UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 38.dp)
+            0 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                IconButton(
+                    onClick = onNotifications,
+                    modifier = Modifier.size(36.dp).background(Color.White.copy(alpha = 0.07f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Notifications, "Notifications", tint = MetallicGold, modifier = Modifier.size(19.dp))
+                }
+                Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onProfile)) {
+                    UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 38.dp)
+                }
             }
             2 -> IconButton(
                 onClick = onNotifications,
-                modifier = Modifier.size(38.dp).background(Color.White.copy(alpha = 0.06f), CircleShape)
+                modifier = Modifier.size(38.dp).background(Color.White.copy(alpha = 0.07f), CircleShape)
             ) {
                 Icon(Icons.Default.Notifications, "Notifications", tint = MetallicGold, modifier = Modifier.size(20.dp))
             }
@@ -411,11 +443,14 @@ private fun SocialTopBar(
 @Composable
 private fun AuthScreen(
     state: SocialUiState,
+    initialCreating: Boolean,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String, String, String) -> Unit,
-    onCheckUsername: (String) -> Unit
+    onCheckUsername: (String) -> Unit,
+    onForgotPassword: (String, (Boolean, String) -> Unit) -> Unit
 ) {
-    var creating by rememberSaveable { mutableStateOf(false) }
+    var creating by rememberSaveable(initialCreating) { mutableStateOf(initialCreating) }
+    var showForgot by remember { mutableStateOf(false) }
     var emailOrUsername by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
@@ -479,6 +514,13 @@ private fun AuthScreen(
                         }
                     }, colors = fieldColors()
                 )
+                if (!creating) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { showForgot = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                            Text("Forgot password?", color = SoftGold, fontSize = 12.sp)
+                        }
+                    }
+                }
                 if (state.statusMessage.isNotBlank()) StatusMessage(state.statusMessage)
                 GoldButton(
                     text = if (state.loading) "Working..." else if (creating) "Create Spectre ID" else "Sign in securely",
@@ -494,6 +536,9 @@ private fun AuthScreen(
         }
         Spacer(Modifier.height(16.dp))
         Text("SPECTRE SOCIAL  ·  LIMITLESS BY DESIGN", color = TextMuted.copy(alpha = .75f), fontSize = 10.sp, letterSpacing = 1.2.sp)
+    }
+    if (showForgot) {
+        ForgotPasswordDialog(onDismiss = { showForgot = false }, onSubmit = onForgotPassword)
     }
 }
 
@@ -524,6 +569,7 @@ private fun ChatsScreen(
 
     val activeChats = remember(state.conversations) { state.conversations.filterNot { it.isArchived } }
     val archivedChats = remember(state.conversations) { state.conversations.filter { it.isArchived } }
+    val unreadCount = remember(activeChats) { activeChats.count { it.markedUnread } }
     val displayed = if (showArchived) archivedChats else activeChats
 
     LazyColumn(
@@ -532,10 +578,14 @@ private fun ChatsScreen(
         verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(if (showArchived) "Archived" else "Chats", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (showArchived) "Hidden conversations." else "Your private Spectre conversations.", color = TextMuted, fontSize = 13.sp)
+                    if (!showArchived && unreadCount > 0) {
+                        Surface(color = MetallicGold.copy(alpha = 0.2f), shape = RoundedCornerShape(50), border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.45f))) {
+                            Text("$unreadCount unread", Modifier.padding(horizontal = 9.dp, vertical = 3.dp), color = SoftGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
                 if (archivedChats.isNotEmpty() || showArchived) {
                     TextButton(onClick = { showArchived = !showArchived }) {
@@ -725,13 +775,20 @@ private fun ConnectionsScreen(
 }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 private fun ChatThreadScreen(
     conv: ConversationItem,
     state: SocialUiState,
+    isLocked: Boolean,
+    isMuted: Boolean,
     onBack: () -> Unit,
     onOpenPeerProfile: () -> Unit,
     onExpiry: (Int?) -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleLock: () -> Unit,
+    onClearChat: () -> Unit,
+    onDeleteChat: () -> Unit,
+    onBlockPeer: () -> Unit,
     onTyping: (Boolean) -> Unit,
     onSend: (String, String?, String?) -> Unit,
     onSendAttachment: (String, String, ByteArray, String?, Boolean, String?) -> Unit,
@@ -754,6 +811,17 @@ private fun ChatThreadScreen(
     var deleteDialogMsg by remember { mutableStateOf<ChatMessage?>(null) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var showChatMenuSheet by remember { mutableStateOf(false) }
+    var showComposerTools by remember { mutableStateOf(false) }
+
+    BackHandler {
+        when {
+            selectedIds.isNotEmpty() -> selectedIds = emptySet()
+            showSearchBar -> { showSearchBar = false; searchQuery = "" }
+            showComposerTools -> showComposerTools = false
+            else -> onBack()
+        }
+    }
 
     // Screenshot detection for Restricted Chat (Android 14+)
     DisposableEffect(conv.id, conv.isRestricted) {
@@ -942,14 +1010,8 @@ private fun ChatThreadScreen(
                         )
                     }
                 }
-                IconButton(onClick = { showSearchBar = !showSearchBar; if (!showSearchBar) searchQuery = "" }) {
-                    Icon(Icons.Default.Search, "Search messages", tint = if (showSearchBar) MetallicGold else TextMuted)
-                }
-                TextButton(onClick = { onExpiry(when (state.disappearingSeconds) { null -> 300; 300 -> 3600; 3600 -> 86400; else -> null }) }) {
-                    Text(
-                        when (state.disappearingSeconds) { 300 -> "5m"; 3600 -> "1h"; 86400 -> "24h"; else -> "Timer" },
-                        color = SoftGold, fontSize = 12.sp
-                    )
+                IconButton(onClick = { showChatMenuSheet = true }) {
+                    Icon(Icons.Default.MoreVert, "Chat options", tint = MetallicGold)
                 }
             }
         }
@@ -1160,6 +1222,23 @@ private fun ChatThreadScreen(
                     }
                 }
             }
+            if (state.peerTyping) {
+                item(key = "typing_indicator") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                        Surface(
+                            color = Color(0xCC181B22),
+                            shape = RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp),
+                            border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.25f))
+                        ) {
+                            Text(
+                                "${conv.title} is typing...",
+                                Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                color = SoftGold, fontSize = 12.sp, fontStyle = FontStyle.Italic
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Composer badges
@@ -1217,28 +1296,49 @@ private fun ChatThreadScreen(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AnimatedVisibility(visible = showComposerTools) {
+                    Surface(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xEE14161D),
+                        border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.24f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            ComposerToolChip(Icons.Default.AttachFile, "File", false) { showComposerTools = false; picker.launch("*/*") }
+                            ComposerToolChip(Icons.Default.VisibilityOff, "Ghost", ghostModeNext) { ghostModeNext = !ghostModeNext }
+                            ComposerToolChip(Icons.Default.Schedule, "Schedule", scheduledIso != null) { showComposerTools = false; showSchedulePicker = true }
+                            ComposerToolChip(
+                                Icons.Default.Timer,
+                                when (state.disappearingSeconds) { 300 -> "5m"; 3600 -> "1h"; 86400 -> "24h"; else -> "Timer" },
+                                state.disappearingSeconds != null
+                            ) {
+                                onExpiry(when (state.disappearingSeconds) { null -> 300; 300 -> 3600; 3600 -> 86400; else -> null })
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         Modifier.weight(1f),
                         shape = RoundedCornerShape(26.dp),
-                        color = Color(0xE614161D),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
+                        color = Color(0xEB151821),
+                        border = BorderStroke(1.dp, if (ghostModeNext || scheduledIso != null) MetallicGold.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f))
                     ) {
-                        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { picker.launch("*/*") }, enabled = !state.sendingMessage, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.AttachFile, "Attach", tint = MetallicGold, modifier = Modifier.size(19.dp))
-                            }
-                            IconButton(onClick = { ghostModeNext = !ghostModeNext }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.VisibilityOff, "Ghost Mode", tint = if (ghostModeNext) MetallicGold else TextMuted, modifier = Modifier.size(19.dp))
-                            }
-                            IconButton(onClick = { showSchedulePicker = true }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.Schedule, "Schedule", tint = if (scheduledIso != null) MetallicGold else TextMuted, modifier = Modifier.size(19.dp))
+                        Row(Modifier.padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { showComposerTools = !showComposerTools },
+                                modifier = Modifier.size(38.dp).background(if (showComposerTools) MetallicGold.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f), CircleShape)
+                            ) {
+                                Icon(if (showComposerTools) Icons.Default.Close else Icons.Default.Add, "Chat tools", tint = MetallicGold, modifier = Modifier.size(20.dp))
                             }
                             OutlinedTextField(
                                 value = draft,
                                 onValueChange = { draft = it.take(4000); onTyping(it.isNotBlank()) },
                                 modifier = Modifier.weight(1f),
-                                placeholder = { Text("Message...", color = TextMuted, fontSize = 13.sp) },
+                                placeholder = { Text("Message...", color = TextMuted, fontSize = 14.sp) },
                                 maxLines = 4,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary,
@@ -1256,7 +1356,7 @@ private fun ChatThreadScreen(
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecordingVoice()
                                 else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },
-                            modifier = Modifier.size(46.dp).background(MetallicGold, CircleShape)
+                            modifier = Modifier.size(48.dp).background(MetallicGold, CircleShape)
                         ) { Icon(Icons.Default.Mic, "Record voice note", tint = MatteBlack) }
                     } else {
                         IconButton(
@@ -1264,12 +1364,47 @@ private fun ChatThreadScreen(
                             onClick = {
                                 val edit = editing; onTyping(false)
                                 if (edit != null) onEdit(edit.id, draft) else onSend(draft, replyTo?.id, scheduledIso)
-                                draft = ""; editing = null; replyTo = null; scheduledIso = null
+                                draft = ""; editing = null; replyTo = null; scheduledIso = null; showComposerTools = false
                             },
-                            modifier = Modifier.size(46.dp).background(MetallicGold, CircleShape)
+                            modifier = Modifier.size(48.dp).background(MetallicGold, CircleShape)
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = MatteBlack) }
                     }
                 }
+            }
+        }
+    }
+
+    if (showChatMenuSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showChatMenuSheet = false },
+            containerColor = Color(0xFF14161D),
+            contentColor = TextPrimary
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(conv.title, color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp))
+                ChatMenuRow(Icons.Default.Info, "Chat info & media") { showChatMenuSheet = false; onOpenPeerProfile() }
+                ChatMenuRow(Icons.Default.Search, "Search messages") { showChatMenuSheet = false; showSearchBar = true }
+                ChatMenuRow(
+                    Icons.Default.Timer,
+                    "Disappearing timer (${when (state.disappearingSeconds) { 300 -> "5m"; 3600 -> "1h"; 86400 -> "24h"; else -> "Off" }})"
+                ) {
+                    onExpiry(when (state.disappearingSeconds) { null -> 300; 300 -> 3600; 3600 -> 86400; else -> null })
+                    showChatMenuSheet = false
+                }
+                if (!conv.isRestricted) {
+                    ChatMenuRow(Icons.Default.Share, "Share chat") {
+                        showChatMenuSheet = false
+                        shareText(formatMessagesForExport(state.messages), "Share chat with ${conv.title}")
+                    }
+                }
+                ChatMenuRow(Icons.Default.NotificationsOff, if (isMuted) "Unmute notifications" else "Mute notifications") { showChatMenuSheet = false; onToggleMute() }
+                ChatMenuRow(Icons.Default.Lock, if (isLocked) "Unlock chat" else "Lock chat with PIN") { showChatMenuSheet = false; onToggleLock() }
+                ChatMenuRow(Icons.Default.CleaningServices, "Clear chat") { showChatMenuSheet = false; onClearChat() }
+                ChatMenuRow(Icons.Default.Delete, "Delete chat", DangerRed) { showChatMenuSheet = false; onDeleteChat() }
+                if (!conv.isGroup && conv.peerId != null) {
+                    ChatMenuRow(Icons.Default.Block, "Block user", DangerRed) { showChatMenuSheet = false; onBlockPeer() }
+                }
+                Spacer(Modifier.height(18.dp))
             }
         }
     }
@@ -1304,6 +1439,45 @@ private fun ChatThreadScreen(
             },
             dismissButton = { TextButton(onClick = { deleteDialogMsg = null }) { Text("Cancel", color = TextMuted) } }
         )
+    }
+}
+
+@Composable
+private fun ComposerToolChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Box(
+            Modifier.size(40.dp).background(if (active) MetallicGold else Color.White.copy(alpha = 0.08f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, label, tint = if (active) MatteBlack else MetallicGold, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = if (active) SoftGold else TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ChatMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = TextPrimary,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(icon, label, tint = if (tint == TextPrimary) MetallicGold else tint, modifier = Modifier.size(20.dp))
+        Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 

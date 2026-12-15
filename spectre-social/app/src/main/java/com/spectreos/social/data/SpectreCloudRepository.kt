@@ -173,6 +173,30 @@ class SpectreCloudRepository(private val appContext: Context) {
 
     fun isSignedIn(): Boolean = !accessToken.isNullOrBlank() && !currentUserId.isNullOrBlank()
 
+    fun hasSeenWelcome(): Boolean = prefs.getBoolean("has_seen_welcome_v1", false) || isSignedIn()
+    fun markWelcomeSeen() { prefs.edit().putBoolean("has_seen_welcome_v1", true).apply() }
+
+    suspend fun sendPasswordReset(identifier: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val raw = identifier.trim()
+        if (raw.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter your username or email."))
+        val emailToUse = if (android.util.Patterns.EMAIL_ADDRESS.matcher(raw).matches()) {
+            raw.lowercase(Locale.ROOT)
+        } else {
+            val (resCode, resText) = request(
+                "/rest/v1/rpc/spectre_resolve_login_email", "POST",
+                JSONObject().put("identifier", raw), useUserToken = false
+            )
+            val resolved = if (resCode in 200..299) resText.trim().trim('"') else ""
+            if (resolved.isBlank() || resolved == "null") {
+                return@withContext Result.failure(Exception("We could not find an account matching that username."))
+            }
+            resolved
+        }
+        val (code, text) = request("/auth/v1/recover", "POST", JSONObject().put("email", emailToUse), useUserToken = false)
+        if (code in 200..299) Result.success(Unit)
+        else Result.failure(Exception(parseError(text, "Could not send password reset email. Please try again.")))
+    }
+
     fun signOut() {
         prefs.edit().clear().apply()
     }

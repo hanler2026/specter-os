@@ -3,6 +3,7 @@ package com.spectreos.social.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -112,6 +113,8 @@ fun CreateMomentScreen(
         bmp.recycle()
         return out.toByteArray() to "image/jpeg"
     }
+
+    BackHandler(onBack = onBack)
 
     Column(Modifier.fillMaxSize().background(MatteBlack)) {
         Row(
@@ -271,6 +274,8 @@ fun PeerProfileScreen(
 
     val sharedMedia = remember(messages) { messages.filter { it.attachment != null && !it.viewOnce && !it.deletedForEveryone } }
     val sharedLinks = remember(messages) { messages.filter { it.body.contains("http://") || it.body.contains("https://") } }
+
+    BackHandler(onBack = onBack)
 
     Column(Modifier.fillMaxSize().background(MatteBlack)) {
         Row(
