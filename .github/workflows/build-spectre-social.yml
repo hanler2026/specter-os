@@ -8,6 +8,9 @@ on:
       - "spectre-social/**"
       - ".github/workflows/build-spectre-social.yml"
 
+permissions:
+  contents: write
+
 jobs:
   build-social-apk:
     runs-on: ubuntu-24.04
@@ -52,3 +55,26 @@ jobs:
           name: spectre-social-apk
           path: spectre-social/app/build/outputs/apk/release/*.apk
           retention-days: 14
+
+      - name: Extract App Version
+        id: version
+        run: |
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' spectre-social/app/build.gradle.kts)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Signed APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VER: ${{ steps.version.outputs.version }}
+        run: |
+          APK_PATH=$(ls spectre-social/app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK_PATH" "$RUNNER_TEMP/spectre-social-${TAG}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/spectre-social-${TAG}.apk" --clobber
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/spectre-social-${TAG}.apk" \
+              --title "Spectre Social ${TAG}" \
+              --notes "Signed Spectre Social ${VER} release APK. Install or update directly from Spectre Social Settings -> Check updates."
+          fi
