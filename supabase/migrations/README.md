@@ -22,6 +22,7 @@ Apply the scripts in this order when creating a fresh database:
 12. `011_spectre_social_pro_fixes.sql`
 13. `012_spectre_admin_suite.sql`
 14. `013_spectre_notifications_support_admin_updates.sql`
+15. `014_spectre_security_privacy_requests.sql`
 
 The two `002_` files predate a unified migration-numbering convention. Keep the
 order above for a new project; do not infer order by filename alone.

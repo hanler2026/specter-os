@@ -7,9 +7,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.spectreos.social.data.AppPrefs
 import com.spectreos.social.data.AppUpdateInfo
 import com.spectreos.social.data.ChatMessage
 import com.spectreos.social.data.ConversationItem
+import com.spectreos.social.data.LocalMediaEntry
 import com.spectreos.social.data.MomentCommentItem
 import com.spectreos.social.data.MomentItem
 import com.spectreos.social.data.MomentEngagementItem
@@ -77,7 +79,9 @@ data class SocialUiState(
     val activeChatTheme: String = "obsidian",
     val hasSeenWelcome: Boolean = true,
     val supportMessages: List<SupportMessageItem> = emptyList(),
-    val availableUpdateVersion: String? = null
+    val availableUpdateVersion: String? = null,
+    val appPrefs: AppPrefs = AppPrefs(),
+    val localMediaFiles: List<LocalMediaEntry> = emptyList()
 )
 
 class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
@@ -96,7 +100,8 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             readReceiptsVisible = repo.cachedProfile()?.showReadReceipts ?: true,
             lockedConversationIds = repo.lockedConversationIds(),
             hasChatLockPin = repo.hasChatLockPin(),
-            hasSeenWelcome = repo.hasSeenWelcome()
+            hasSeenWelcome = repo.hasSeenWelcome(),
+            appPrefs = repo.loadAppPrefs()
         )
     )
     val state: StateFlow<SocialUiState> = _state.asStateFlow()
@@ -1020,6 +1025,55 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
                 statusMessage = res.fold({ "Username updated to @$it." }, { it.message ?: "Could not change username." })
             )
             if (res.isSuccess) refreshAll()
+        }
+    }
+
+    fun updateAppPrefs(transform: (AppPrefs) -> AppPrefs) {
+        val next = transform(_state.value.appPrefs)
+        repo.saveAppPrefs(next)
+        _state.value = _state.value.copy(appPrefs = next)
+    }
+
+    fun refreshLocalMediaFiles() {
+        _state.value = _state.value.copy(localMediaFiles = repo.listLocalMediaFiles())
+    }
+
+    fun deleteLocalMediaFile(path: String) {
+        repo.deleteLocalMediaFile(path)
+        refreshLocalMediaFiles()
+        _state.value = _state.value.copy(statusMessage = "File removed from device storage.")
+    }
+
+    fun updateGranularPrivacy(
+        onlineStatus: Boolean? = null,
+        lastSeen: Boolean? = null,
+        chatReceipts: Boolean? = null,
+        momentViews: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            val res = repo.updateGranularPrivacy(onlineStatus, lastSeen, chatReceipts, momentViews)
+            if (res.isSuccess) {
+                refreshAll()
+                _state.value = _state.value.copy(statusMessage = "Privacy preference saved.")
+            } else {
+                _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not update privacy.")
+            }
+        }
+    }
+
+    fun requestEmailChangeVerified(currentPassword: String, newEmail: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = repo.requestEmailChangeVerified(currentPassword, newEmail)
+            res.onSuccess { onDone(true, "Email change request submitted for Spectre Admin approval.") }
+                .onFailure { onDone(false, it.message ?: "Could not submit email request.") }
+        }
+    }
+
+    fun updatePasswordVerified(oldPassword: String, newPassword: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = repo.updateAuthPasswordVerified(oldPassword, newPassword)
+            res.onSuccess { onDone(true, "Password updated successfully.") }
+                .onFailure { onDone(false, it.message ?: "Could not update password.") }
         }
     }
 

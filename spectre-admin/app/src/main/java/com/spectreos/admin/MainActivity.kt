@@ -88,6 +88,7 @@ fun SpectreAdminApp() {
     var moments by remember { mutableStateOf<List<AdminMomentItem>>(emptyList()) }
     var admins by remember { mutableStateOf<List<AdminMember>>(emptyList()) }
     var supportThreads by remember { mutableStateOf<List<SupportThreadItem>>(emptyList()) }
+    var emailRequests by remember { mutableStateOf<List<EmailChangeReqItem>>(emptyList()) }
     var activeSupportThread by remember { mutableStateOf<SupportThreadItem?>(null) }
     var activeSupportMsgs by remember { mutableStateOf<List<SupportMsg>>(emptyList()) }
     var privateUpdate by remember { mutableStateOf<PrivateAdminUpdate?>(null) }
@@ -105,6 +106,7 @@ fun SpectreAdminApp() {
             repo.fetchActiveMoments().onSuccess { moments = it }
             repo.fetchAdmins().onSuccess { admins = it }
             repo.fetchSupportThreads().onSuccess { supportThreads = it }
+            repo.fetchEmailChangeRequests().onSuccess { emailRequests = it }
             loading = false
         }
     }
@@ -222,6 +224,13 @@ fun SpectreAdminApp() {
                                     refreshAll()
                                 }
                             },
+                            onRecoverAccount = { uid, em, pwd ->
+                                scope.launch {
+                                    val r = repo.recoverAccount(uid, em, pwd)
+                                    statusMsg = r.fold({ "Account recovered and reactivated." }, { it.message ?: "Recovery failed." })
+                                    refreshAll()
+                                }
+                            },
                             onPermanentDelete = { uid ->
                                 scope.launch {
                                     val r = repo.executePermanentDeletion(uid)
@@ -249,7 +258,16 @@ fun SpectreAdminApp() {
                                 reports = reports,
                                 moments = moments,
                                 supportThreads = supportThreads,
+                                emailRequests = emailRequests,
+                                isSuperAdmin = isSuperAdmin,
                                 statusMsg = statusMsg,
+                                onReviewEmailRequest = { rid, approve ->
+                                    scope.launch {
+                                        val r = repo.reviewEmailChangeRequest(rid, approve)
+                                        statusMsg = r.fold({ if (approve) "Email change approved and applied." else "Email change request rejected." }, { it.message ?: "Failed." })
+                                        refreshAll()
+                                    }
+                                },
                                 onOpenSupportThread = { th ->
                                     activeSupportThread = th
                                     scope.launch { repo.fetchSupportMessages(th.userId).onSuccess { activeSupportMsgs = it } }
@@ -438,10 +456,12 @@ private fun UsersAdminTab(
     onFilterChange: (String) -> Unit,
     onSetStatus: (String, String) -> Unit,
     onAssignRole: (String, String) -> Unit,
+    onRecoverAccount: (String, String, String) -> Unit,
     onPermanentDelete: (String) -> Unit
 ) {
     var confirmDeleteUser by remember { mutableStateOf<AdminUserItem?>(null) }
     var roleAssignUser by remember { mutableStateOf<AdminUserItem?>(null) }
+    var recoverUser by remember { mutableStateOf<AdminUserItem?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (statusMsg.isNotBlank()) item { StatusBanner(statusMsg) }
         item {
@@ -493,8 +513,9 @@ private fun UsersAdminTab(
                             OutlinedButton(onClick = { onSetStatus(u.id, "dormant") }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Dormant", color = SoftGold, fontSize = 11.sp) }
                         }
                         if (isSuperAdmin && u.email.isNotBlank()) {
-                            OutlinedButton(onClick = { roleAssignUser = u }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Make Admin", color = GoldAccent, fontSize = 11.sp) }
-                            OutlinedButton(onClick = { confirmDeleteUser = u }, contentPadding = PaddingValues(horizontal = 10.dp), border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.5f))) {
+                            OutlinedButton(onClick = { recoverUser = u }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Recover", color = EmeraldOk, fontSize = 11.sp) }
+                            OutlinedButton(onClick = { roleAssignUser = u }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Role", color = GoldAccent, fontSize = 11.sp) }
+                            OutlinedButton(onClick = { confirmDeleteUser = u }, contentPadding = PaddingValues(horizontal = 8.dp), border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.5f))) {
                                 Text("Delete", color = CrimsonAlert, fontSize = 11.sp)
                             }
                         }
@@ -528,6 +549,29 @@ private fun UsersAdminTab(
         )
     }
 
+    recoverUser?.let { target ->
+        var recEmail by remember { mutableStateOf(target.email) }
+        var recPass by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { recoverUser = null },
+            containerColor = Color(0xFF14161D),
+            title = { Text("Recover @${target.username}", color = TextMain) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Reactivates the account and optionally updates their email or sets a temporary recovery password.", color = TextDim, fontSize = 12.sp)
+                    OutlinedTextField(recEmail, { recEmail = it }, label = { Text("Email (leave as-is or update)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(recPass, { recPass = it }, label = { Text("Temporary password (optional, min 8)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onRecoverAccount(target.id, recEmail, recPass); recoverUser = null }) {
+                    Text("Recover Account", color = EmeraldOk, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { recoverUser = null }) { Text("Cancel", color = TextDim) } }
+        )
+    }
+
     confirmDeleteUser?.let { target ->
         AlertDialog(
             onDismissRequest = { confirmDeleteUser = null },
@@ -545,7 +589,10 @@ private fun ModerationTab(
     reports: List<UserReportItem>,
     moments: List<AdminMomentItem>,
     supportThreads: List<SupportThreadItem>,
+    emailRequests: List<EmailChangeReqItem>,
+    isSuperAdmin: Boolean,
     statusMsg: String,
+    onReviewEmailRequest: (String, Boolean) -> Unit,
     onOpenSupportThread: (SupportThreadItem) -> Unit,
     onDormantReported: (String, String) -> Unit,
     onDismissReport: (String) -> Unit,
@@ -553,6 +600,24 @@ private fun ModerationTab(
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (statusMsg.isNotBlank()) item { StatusBanner(statusMsg) }
+        if (isSuperAdmin) {
+            item { Text("EMAIL CHANGE APPROVALS (${emailRequests.size})", color = SoftGold, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
+            if (emailRequests.isEmpty()) item { Text("No pending email change requests.", color = TextDim, fontSize = 13.sp) }
+            else items(emailRequests, key = { it.id }) { req ->
+                AdminCard {
+                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("@${req.username}", color = SoftGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("From: ${req.currentEmail}", color = TextDim, fontSize = 11.sp)
+                        Text("To: ${req.requestedEmail}", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onReviewEmailRequest(req.id, true) }) { Text("Approve", color = EmeraldOk, fontSize = 11.sp) }
+                            TextButton(onClick = { onReviewEmailRequest(req.id, false) }) { Text("Reject", color = CrimsonAlert, fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(6.dp)) }
+        }
         item { Text("CLIENT SUPPORT INBOX (${supportThreads.size})", color = GoldAccent, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
         if (supportThreads.isEmpty()) item { Text("No client support messages yet.", color = TextDim, fontSize = 13.sp) }
         else items(supportThreads, key = { it.userId }) { th ->

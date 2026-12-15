@@ -38,6 +38,15 @@ data class SupportMsg(
     val createdAt: String
 )
 
+data class EmailChangeReqItem(
+    val id: String,
+    val userId: String,
+    val username: String,
+    val currentEmail: String,
+    val requestedEmail: String,
+    val createdAt: String
+)
+
 data class PrivateAdminUpdate(
     val versionName: String,
     val versionCode: Int,
@@ -322,6 +331,29 @@ class SpectreAdminRepository(private val appContext: Context) {
     suspend fun revokeAdmin(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         val (code, text) = request("/rest/v1/rpc/spectre_admin_revoke_admin", "POST", JSONObject().put("target_email", email))
         if (code in 200..299) Result.success(Unit) else Result.failure(Exception(text.ifBlank { "Could not revoke admin access." }))
+    }
+
+    suspend fun fetchEmailChangeRequests(): Result<List<EmailChangeReqItem>> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_admin_list_email_requests", "POST", JSONObject())
+        if (code !in 200..299) return@withContext Result.failure(Exception("Could not load email requests."))
+        val arr = JSONArray(text)
+        Result.success((0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            EmailChangeReqItem(o.optString("id"), o.optString("user_id"), o.optString("username"), o.optString("current_email"), o.optString("requested_email"), o.optString("created_at"))
+        })
+    }
+
+    suspend fun reviewEmailChangeRequest(requestId: String, approve: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_admin_review_email_request", "POST", JSONObject().put("request_id", requestId).put("approve", approve))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(text.ifBlank { "Could not review request." }))
+    }
+
+    suspend fun recoverAccount(userId: String, newEmail: String, tempPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_admin_recover_account", "POST",
+            JSONObject().put("target_user_id", userId).put("new_email", newEmail.trim()).put("temp_password", tempPassword.trim())
+        )
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(text.ifBlank { "Recovery failed." }))
     }
 
     suspend fun fetchSupportThreads(): Result<List<SupportThreadItem>> = withContext(Dispatchers.IO) {

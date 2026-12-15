@@ -12,8 +12,8 @@ android {
         applicationId = "com.spectreos.social"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.5.0"
+        versionCode = 9
+        versionName = "1.6.0"
 
         buildConfigField("String", "SPECTRE_CLOUD_URL", "\"https://lvfgxjgzcrezybzsdnen.supabase.co\"")
         buildConfigField("String", "SPECTRE_CLOUD_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2Zmd4amd6Y3JlenlienNkbmVuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTMyODAsImV4cCI6MjExMjY2OTI4MH0.U8N7F6ezvKqMf0YYrJ0cN2MlSMVGsCXJ4HvjC5xoqfk\"")

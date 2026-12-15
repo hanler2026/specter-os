@@ -40,7 +40,9 @@ import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import com.spectreos.social.BuildConfig
 import com.spectreos.social.R
+import com.spectreos.social.data.AppPrefs
 import com.spectreos.social.data.ConversationItem
+import com.spectreos.social.data.LocalMediaEntry
 import com.spectreos.social.data.MomentEngagementItem
 import com.spectreos.social.data.MomentItem
 import com.spectreos.social.data.NotificationItem
@@ -191,14 +193,16 @@ private fun StatGlassCard(label: String, value: String, modifier: Modifier = Mod
 fun SettingsHubScreen(
     state: SocialUiState,
     onBack: () -> Unit,
-    onPresenceChanged: (Boolean) -> Unit,
-    onReceiptsChanged: (Boolean) -> Unit,
+    onUpdatePrivacy: (Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
     onChangeUsername: (String) -> Unit,
-    onChangeEmail: (String) -> Unit,
-    onChangePassword: (String) -> Unit,
+    onRequestEmailChange: (String, String, (Boolean, String) -> Unit) -> Unit,
+    onChangePasswordVerified: (String, String, (Boolean, String) -> Unit) -> Unit,
     onUnblock: (String) -> Unit,
     onUnarchive: (ConversationItem) -> Unit,
     onSetChatLockPin: (String) -> Unit,
+    onUpdatePrefs: ((AppPrefs) -> AppPrefs) -> Unit,
+    onRefreshMedia: () -> Unit,
+    onDeleteMediaFile: (String) -> Unit,
     onClearCache: () -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenSupportChat: () -> Unit,
@@ -207,54 +211,94 @@ fun SettingsHubScreen(
     onRequestDeletion: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
     var activeSection by rememberSaveable { mutableStateOf<String?>(null) }
+    val isLight = state.appPrefs.isLightMode
+    val bgBrush = if (isLight) Brush.verticalGradient(listOf(IvoryBg, Color(0xFFEDE7DA)))
+    else Brush.verticalGradient(listOf(Color(0xFF21170B), Color(0xFF0D0F16), MatteBlack))
+    val cardColor = if (isLight) PearlSurface else Color(0xCC141720)
+    val mainText = if (isLight) InkPrimary else TextPrimary
+    val mutedText = if (isLight) InkMuted else TextMuted
+    val goldText = if (isLight) DeepGold else SoftGold
 
     BackHandler {
         if (activeSection != null) activeSection = null else onBack()
     }
 
-    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A130A), Color(0xFF0C0D12), MatteBlack)))) {
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            onUpdatePrefs { it.copy(globalChatWallpaper = uri.toString()) }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(bgBrush)) {
         Row(
-            Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().background(if (isLight) PearlSurface.copy(alpha = 0.9f) else Color(0xD9090B10)).padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = { if (activeSection != null) activeSection = null else onBack() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = mainText)
             }
-            Text(
-                activeSection ?: "Settings",
-                color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
-            )
+            Text(activeSection ?: "Spectre Control", color = mainText, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         }
 
         if (activeSection == null) {
-            val sections = listOf(
-                Triple("Account", "Username, email, password, dormant & delete", Icons.Default.Key),
-                Triple("Privacy", "Activity, read receipts, blocked users, Chat Lock", Icons.Default.Lock),
-                Triple("Chats", "Archived chats, disappearing defaults", Icons.Default.ChatBubbleOutline),
-                Triple("Appearance", "Liquid Glass & Black and Gold styling", Icons.Default.Palette),
-                Triple("Notifications", "Message and Moment alerts", Icons.Default.Notifications),
-                Triple("Storage and data", "Local media cache, offline Moments", Icons.Default.DataUsage),
-                Triple("App updates", "Check for the latest Spectre Social release", Icons.Default.SystemUpdate),
-                Triple("About Spectre Social", "Version info, developer & mission", Icons.Default.Info),
-                Triple("Help and feedback", "Report an issue, contact Spectre, sign out", Icons.Default.HelpOutline)
+            val bentoTiles = listOf(
+                Triple("Account & Security", "Username, password, email, deletion", Icons.Default.Shield),
+                Triple("Privacy Vault", "4 independent visibility controls", Icons.Default.VisibilityOff),
+                Triple("Appearance", if (isLight) "Light Pearl · Wallpapers" else "Obsidian Dark · Wallpapers", Icons.Default.Palette),
+                Triple("Notifications", "Tones, sounds & alert filters", Icons.Default.NotificationsActive),
+                Triple("Storage & Data", "Auto-download matrix & cleaner", Icons.Default.SdStorage),
+                Triple("Chats & Archive", "Archived chats & defaults", Icons.Default.Forum),
+                Triple("Updates", "v${BuildConfig.VERSION_NAME} · Signed channel", Icons.Default.SystemUpdate),
+                Triple("About & FAQ", "Changelog, developer & FAQ", Icons.Default.AutoAwesome),
+                Triple("Support & Help", "Live Spectre Support & feedback", Icons.Default.SupportAgent)
             )
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(sections) { (title, subtitle, icon) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { activeSection = title }
-                            .padding(horizontal = 20.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Surface(
+                        Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = cardColor,
+                        border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.35f))
                     ) {
-                        Icon(icon, title, tint = TextMuted, modifier = Modifier.size(23.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                            Text(subtitle, color = TextMuted, fontSize = 12.sp)
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ProfileAvatarCircle(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 52.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(state.profile?.displayName ?: "Spectre User", color = mainText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text("@${state.profile?.username ?: "spectre"} · Universal Spectre ID", color = goldText, fontSize = 12.sp)
+                            }
                         }
                     }
+                }
+                items(bentoTiles.chunked(2)) { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        pair.forEach { (title, sub, icon) ->
+                            Surface(
+                                Modifier.weight(1f).clickable {
+                                    if (title == "Storage & Data") onRefreshMedia()
+                                    activeSection = title
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                color = cardColor,
+                                border = BorderStroke(1.dp, if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f))
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.size(38.dp).background(MetallicGold.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(icon, title, tint = if (isLight) DeepGold else MetallicGold, modifier = Modifier.size(20.dp))
+                                    }
+                                    Text(title, color = mainText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(sub, color = mutedText, fontSize = 11.sp, maxLines = 2)
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                item {
+                    OutlinedButton(
+                        onClick = onSignOut, modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f))
+                    ) { Text("Sign out of Spectre Social", color = DangerRed, fontWeight = FontWeight.Medium) }
                 }
             }
         } else {
@@ -264,65 +308,32 @@ fun SettingsHubScreen(
             ) {
                 if (state.statusMessage.isNotBlank()) {
                     Surface(
-                        Modifier.fillMaxWidth(), color = MetallicGold.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.25f))
-                    ) { Text(state.statusMessage, Modifier.padding(12.dp), color = SoftGold, fontSize = 12.sp) }
+                        Modifier.fillMaxWidth(), color = MetallicGold.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.28f))
+                    ) { Text(state.statusMessage, Modifier.padding(12.dp), color = goldText, fontSize = 12.sp) }
                 }
                 when (activeSection) {
-                    "Account" -> AccountSettingsPage(state, onChangeUsername, onChangeEmail, onChangePassword, onSetDormant, onRequestDeletion)
-                    "Privacy" -> PrivacySettingsPage(state, onPresenceChanged, onReceiptsChanged, onUnblock, onSetChatLockPin)
-                    "Chats" -> ChatsSettingsPage(state, onUnarchive)
-                    "Appearance" -> {
-                        Text("Spectre Liquid Glass", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("Matte Black & Metallic Gold is active across Spectre Social. You can also set custom per-chat themes inside any conversation's info screen.", color = TextMuted, fontSize = 13.sp)
-                    }
-                    "Notifications" -> {
-                        Text("Notification controls", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("Connection requests, Moment likes, and comments appear in the Notifications screen under People. You can also mute individual chats or Moments from any user's chat info screen.", color = TextMuted, fontSize = 13.sp)
-                    }
-                    "Storage and data" -> {
-                        Text("On-device media storage", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("Received photos and voice notes stay on your phone after temporary cloud copies are deleted to protect your privacy and save cloud space.", color = TextMuted, fontSize = 13.sp)
-                        OutlinedButton(onClick = onClearCache, modifier = Modifier.fillMaxWidth()) {
-                            Text("Clear local media cache", color = SoftGold)
-                        }
-                    }
-                    "App updates" -> {
-                        Text("Spectre Social v${BuildConfig.VERSION_NAME}", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("Signed with your permanent Spectre release key. Updates install directly over your existing app without losing data.", color = TextMuted, fontSize = 13.sp)
-                        Button(
-                            onClick = onCheckUpdates,
-                            enabled = !state.checkingUpdate,
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
-                        ) { Text(if (state.checkingUpdate) "Checking..." else "Check for updates", fontWeight = FontWeight.SemiBold) }
-                    }
-                    "About Spectre Social" -> {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Spacer(Modifier.height(8.dp))
-                            Image(painterResource(R.drawable.spectre_logo), "Spectre Social", Modifier.size(72.dp))
-                            Text("Spectre Social", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Text("Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", color = MetallicGold, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.height(4.dp))
-                            Surface(
-                                Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFF14161D), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
-                            ) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Developer", color = SoftGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Spectre Ecosystem · Designed and engineered for Spectre OS and Android.", color = TextPrimary, fontSize = 13.sp)
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
-                                    Text("Philosophy", color = SoftGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Limitless by Design. Private communication with Ghost Mode, ephemeral cloud media cleanup, and Universal Spectre ID.", color = TextMuted, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                    "Help and feedback" -> {
+                    "Account & Security" -> AccountSettingsPage(
+                        state, mainText, mutedText, goldText,
+                        onChangeUsername, onRequestEmailChange, onChangePasswordVerified,
+                        onOpenDeletionGuide = { activeSection = "Dormant & Account Deletion" }
+                    )
+                    "Dormant & Account Deletion" -> AccountDeletionGuidePage(mainText, mutedText, goldText, onSetDormant, onRequestDeletion)
+                    "Privacy Vault" -> PrivacySettingsPage(state, mainText, mutedText, goldText, onUpdatePrivacy, onUnblock, onSetChatLockPin)
+                    "Appearance" -> AppearanceSettingsPage(
+                        prefs = state.appPrefs, mainText = mainText, mutedText = mutedText, goldText = goldText,
+                        onUpdatePrefs = onUpdatePrefs,
+                        onPickWallpaper = { wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    )
+                    "Notifications" -> NotificationsSettingsPage(state.appPrefs, mainText, mutedText, goldText, onUpdatePrefs)
+                    "Storage & Data" -> StorageSettingsPage(state.appPrefs, state.localMediaFiles, mainText, mutedText, goldText, onUpdatePrefs, onDeleteMediaFile, onClearCache)
+                    "Chats & Archive" -> ChatsSettingsPage(state, onUnarchive)
+                    "Updates" -> UpdatesSettingsPage(state, mainText, mutedText, goldText, onCheckUpdates)
+                    "About & FAQ" -> AboutAndFaqPage(mainText, mutedText, goldText)
+                    "Support & Help" -> {
                         var fb by remember { mutableStateOf("") }
-                        Text("Spectre Support", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("Chat directly with the Spectre Admin & Support team.", color = TextMuted, fontSize = 12.sp)
+                        Text("Spectre Support", color = mainText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Chat directly with the Spectre Admin & Support team and receive live replies.", color = mutedText, fontSize = 12.sp)
                         Button(
                             onClick = onOpenSupportChat,
                             modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -330,21 +341,15 @@ fun SettingsHubScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
                         ) { Text("Open Spectre Support Chat", fontWeight = FontWeight.SemiBold) }
                         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                        Text("Quick bug report", color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Quick bug report or feedback", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         OutlinedTextField(
                             value = fb, onValueChange = { fb = it.take(500) },
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Describe an issue or suggestion...", color = TextMuted) },
+                            placeholder = { Text("Describe an issue or suggestion...", color = mutedText) },
                             minLines = 3
                         )
-                        OutlinedButton(
-                            onClick = { onSubmitFeedback(fb); fb = "" },
-                            enabled = fb.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Send bug report", color = SoftGold) }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f))) {
-                            Text("Sign out", color = DangerRed)
+                        OutlinedButton(onClick = { onSubmitFeedback(fb); fb = "" }, enabled = fb.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                            Text("Send feedback", color = goldText)
                         }
                     }
                 }
@@ -356,61 +361,133 @@ fun SettingsHubScreen(
 @Composable
 private fun AccountSettingsPage(
     state: SocialUiState,
+    mainText: Color,
+    mutedText: Color,
+    goldText: Color,
     onChangeUsername: (String) -> Unit,
-    onChangeEmail: (String) -> Unit,
-    onChangePassword: (String) -> Unit,
-    onSetDormant: () -> Unit,
-    onRequestDeletion: (String) -> Unit
+    onRequestEmailChange: (String, String, (Boolean, String) -> Unit) -> Unit,
+    onChangePasswordVerified: (String, String, (Boolean, String) -> Unit) -> Unit,
+    onOpenDeletionGuide: () -> Unit
 ) {
     var nextUser by remember { mutableStateOf(state.profile?.username.orEmpty()) }
-    var nextEmail by remember { mutableStateOf("") }
-    var nextPass by remember { mutableStateOf("") }
-    var showDormant by remember { mutableStateOf(false) }
-    var showDelete by remember { mutableStateOf(false) }
+    var oldPass by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var confirmPass by remember { mutableStateOf("") }
+    var passMsg by remember { mutableStateOf("") }
+    var showEmailFlow by remember { mutableStateOf(false) }
 
+    Text("Username (14-day lock policy)", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text("Usernames can only be changed once every 14 days to protect your identity.", color = mutedText, fontSize = 11.sp)
     OutlinedTextField(
         nextUser,
         { raw -> nextUser = raw.trim().removePrefix("@").lowercase(Locale.ROOT).filter { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' }.take(24) },
         label = { Text("Username") }, leadingIcon = { Text("@", color = MetallicGold) }, modifier = Modifier.fillMaxWidth(), singleLine = true
     )
-    OutlinedButton(onClick = { onChangeUsername(nextUser) }, modifier = Modifier.fillMaxWidth()) { Text("Update username", color = SoftGold) }
-
-    OutlinedTextField(nextEmail, { nextEmail = it }, label = { Text("New email address") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-    OutlinedButton(onClick = { onChangeEmail(nextEmail); nextEmail = "" }, enabled = nextEmail.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Update email", color = TextPrimary) }
-
-    OutlinedTextField(nextPass, { nextPass = it }, label = { Text("New password (min 8 chars)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
-    OutlinedButton(onClick = { onChangePassword(nextPass); nextPass = "" }, enabled = nextPass.length >= 8, modifier = Modifier.fillMaxWidth()) { Text("Update password", color = TextPrimary) }
+    OutlinedButton(onClick = { onChangeUsername(nextUser) }, modifier = Modifier.fillMaxWidth()) { Text("Update username", color = goldText) }
 
     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-    OutlinedButton(onClick = { showDormant = true }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.35f))) {
-        Text("Set Account Dormant", color = SoftGold)
-    }
-    OutlinedButton(onClick = { showDelete = true }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f))) {
-        Text("Request Account Deletion", color = DangerRed)
-    }
+    Text("Change password", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    OutlinedTextField(oldPass, { oldPass = it; passMsg = "" }, label = { Text("Current password") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+    OutlinedTextField(newPass, { newPass = it; passMsg = "" }, label = { Text("New password (min 8 chars)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+    OutlinedTextField(confirmPass, { confirmPass = it; passMsg = "" }, label = { Text("Confirm new password") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+    if (passMsg.isNotBlank()) Text(passMsg, color = if (passMsg.contains("success", true)) Color(0xFF5EE89A) else DangerRed, fontSize = 12.sp)
+    OutlinedButton(
+        onClick = {
+            if (newPass != confirmPass) passMsg = "New passwords do not match."
+            else onChangePasswordVerified(oldPass, newPass) { ok, msg ->
+                passMsg = msg
+                if (ok) { oldPass = ""; newPass = ""; confirmPass = "" }
+            }
+        },
+        enabled = oldPass.isNotBlank() && newPass.length >= 8,
+        modifier = Modifier.fillMaxWidth()
+    ) { Text("Verify & Update Password", color = mainText) }
 
-    if (showDormant) {
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    Text("Email address (Admin-approved)", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text("For security, email changes require your current password and Spectre Admin approval.", color = mutedText, fontSize = 11.sp)
+    OutlinedButton(onClick = { showEmailFlow = true }, modifier = Modifier.fillMaxWidth()) { Text("Request Email Change", color = goldText) }
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    OutlinedButton(
+        onClick = onOpenDeletionGuide, modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f))
+    ) { Text("Dormant Mode & Account Deletion", color = DangerRed) }
+
+    if (showEmailFlow) {
+        var curPwd by remember { mutableStateOf("") }
+        var targetEmail by remember { mutableStateOf("") }
+        var flowMsg by remember { mutableStateOf("") }
+        var done by remember { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { showDormant = false },
-            title = { Text("Set account dormant?") },
-            text = { Text("Your profile will immediately disappear for other users. When you sign back in and tap Activate Account, it will reactivate within 1 hour.") },
-            confirmButton = { TextButton(onClick = { onSetDormant(); showDormant = false }) { Text("Go Dormant", color = MetallicGold) } },
-            dismissButton = { TextButton(onClick = { showDormant = false }) { Text("Cancel") } }
-        )
-    }
-    if (showDelete) {
-        var reason by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showDelete = false },
-            title = { Text("Request account deletion?") },
+            onDismissRequest = { showEmailFlow = false },
+            containerColor = Color(0xFF14161D),
+            title = { Text("Request Email Change", color = TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your account will be hidden immediately and queued for removal by a Spectre administrator.")
-                    OutlinedTextField(reason, { reason = it.take(200) }, label = { Text("Optional reason") }, modifier = Modifier.fillMaxWidth())
+                    Text("Step 1: Confirm your current password.\nStep 2: Enter your new email address.\nA Spectre Admin will review and approve your request.", color = TextMuted, fontSize = 12.sp)
+                    OutlinedTextField(curPwd, { curPwd = it; flowMsg = "" }, label = { Text("Current password") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(targetEmail, { targetEmail = it; flowMsg = "" }, label = { Text("New email address") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    if (flowMsg.isNotBlank()) Text(flowMsg, color = if (done) Color(0xFF5EE89A) else DangerRed, fontSize = 12.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = { onRequestDeletion(reason); showDelete = false }) { Text("Request Deletion", color = DangerRed) } },
-            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("Cancel") } }
+            confirmButton = {
+                if (!done) {
+                    TextButton(
+                        enabled = curPwd.isNotBlank() && targetEmail.contains("@"),
+                        onClick = {
+                            onRequestEmailChange(curPwd, targetEmail) { ok, msg -> done = ok; flowMsg = msg }
+                        }
+                    ) { Text("Submit Request", color = MetallicGold) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showEmailFlow = false }) { Text(if (done) "Done" else "Cancel", color = TextMuted) } }
+        )
+    }
+}
+
+@Composable
+private fun AccountDeletionGuidePage(
+    mainText: Color,
+    mutedText: Color,
+    goldText: Color,
+    onSetDormant: () -> Unit,
+    onRequestDeletion: (String) -> Unit
+) {
+    var reason by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MetallicGold.copy(alpha = 0.08f), border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.3f))) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Option 1: Set Account Dormant (Reversible)", color = goldText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("• Your profile immediately becomes hidden and unavailable to everyone.\n• Your chats, connections, and Spectre ID are safely preserved.\n• When you log back in and tap Activate Account, your account returns within 1 hour.", color = mutedText, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onSetDormant, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
+            ) { Text("Set Account Dormant", fontWeight = FontWeight.SemiBold) }
+        }
+    }
+
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = DangerRed.copy(alpha = 0.08f), border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.35f))) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Option 2: Permanent Account Deletion", color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("• You will permanently lose your Spectre ID, username, all conversations, Moments, and connections.\n• Your account is hidden immediately and queued for permanent removal by a Spectre Super Admin.\n• Once deleted, nothing can be recovered.", color = mutedText, fontSize = 12.sp)
+            OutlinedTextField(reason, { reason = it.take(200) }, label = { Text("Optional reason") }, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(
+                onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, DangerRed)
+            ) { Text("Request Permanent Deletion", color = DangerRed, fontWeight = FontWeight.Bold) }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Confirm permanent deletion request?") },
+            text = { Text("You will lose everything associated with your Spectre ID once finalized by an admin.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onRequestDeletion(reason) }) { Text("Confirm Deletion", color = DangerRed) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
 }
@@ -418,28 +495,31 @@ private fun AccountSettingsPage(
 @Composable
 private fun PrivacySettingsPage(
     state: SocialUiState,
-    onPresenceChanged: (Boolean) -> Unit,
-    onReceiptsChanged: (Boolean) -> Unit,
+    mainText: Color,
+    mutedText: Color,
+    goldText: Color,
+    onUpdatePrivacy: (Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
     onUnblock: (String) -> Unit,
     onSetChatLockPin: (String) -> Unit
 ) {
     var pinInput by remember { mutableStateOf("") }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Read & Moment view receipts", color = TextPrimary, fontWeight = FontWeight.Medium)
-            Text("Hide seen markers and Moment viewer counts.", color = TextMuted, fontSize = 11.sp)
-        }
-        Switch(checked = state.readReceiptsVisible, onCheckedChange = onReceiptsChanged)
+    val p = state.profile
+    Text("Independent visibility controls", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    PrivacySwitchRow("Online / Activity status", "Hide or show only your live 'Online now' indicator.", p?.showOnlineStatus ?: true, mainText, mutedText) {
+        onUpdatePrivacy(it, null, null, null)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Activity status", color = TextPrimary, fontWeight = FontWeight.Medium)
-            Text("Show online and last seen status.", color = TextMuted, fontSize = 11.sp)
-        }
-        Switch(checked = state.presenceVisible, onCheckedChange = onPresenceChanged)
+    PrivacySwitchRow("Last seen time", "Hide or show only your 'Last seen' timestamp.", p?.showLastSeen ?: true, mainText, mutedText) {
+        onUpdatePrivacy(null, it, null, null)
     }
+    PrivacySwitchRow("Chat read receipts", "Hide or show only 'Seen' receipts in chats.", p?.showChatReadReceipts ?: true, mainText, mutedText) {
+        onUpdatePrivacy(null, null, it, null)
+    }
+    PrivacySwitchRow("Moment view receipts", "Hide or show only your views on other people's Moments.", p?.showMomentViews ?: true, mainText, mutedText) {
+        onUpdatePrivacy(null, null, null, it)
+    }
+
     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-    Text("Chat Lock PIN", color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text("Chat Lock PIN", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     OutlinedTextField(
         pinInput, { pinInput = it.filter(Char::isDigit).take(6) },
         label = { Text(if (state.hasChatLockPin) "Change 4-6 digit PIN" else "Set 4-6 digit PIN") },
@@ -447,19 +527,207 @@ private fun PrivacySettingsPage(
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(), singleLine = true
     )
-    OutlinedButton(
-        onClick = { onSetChatLockPin(pinInput); pinInput = "" },
-        enabled = pinInput.length >= 4,
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Save Chat Lock PIN", color = SoftGold) }
+    OutlinedButton(onClick = { onSetChatLockPin(pinInput); pinInput = "" }, enabled = pinInput.length >= 4, modifier = Modifier.fillMaxWidth()) {
+        Text("Save Chat Lock PIN", color = goldText)
+    }
 
     if (state.blockedUsers.isNotEmpty()) {
         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-        Text("Blocked accounts (${state.blockedUsers.size})", color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text("Blocked accounts (${state.blockedUsers.size})", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         state.blockedUsers.forEach { u ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("@${u.username}", color = TextPrimary, modifier = Modifier.weight(1f))
+                Text("@${u.username}", color = mainText, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onUnblock(u.id) }) { Text("Unblock", color = MetallicGold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacySwitchRow(title: String, sub: String, checked: Boolean, mainText: Color, mutedText: Color, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = mainText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(sub, color = mutedText, fontSize = 11.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun AppearanceSettingsPage(
+    prefs: AppPrefs,
+    mainText: Color,
+    mutedText: Color,
+    goldText: Color,
+    onUpdatePrefs: ((AppPrefs) -> AppPrefs) -> Unit,
+    onPickWallpaper: () -> Unit
+) {
+    Text("App Theme Mode", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilterChip(
+            selected = !prefs.isLightMode,
+            onClick = { onUpdatePrefs { it.copy(isLightMode = false) } },
+            label = { Text("Obsidian Dark") },
+            modifier = Modifier.weight(1f)
+        )
+        FilterChip(
+            selected = prefs.isLightMode,
+            onClick = { onUpdatePrefs { it.copy(isLightMode = true) } },
+            label = { Text("Ivory Light") },
+            modifier = Modifier.weight(1f)
+        )
+    }
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    Text("Default Theme for All Chats", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text("Applies to every chat unless you set a custom theme inside a specific chat.", color = mutedText, fontSize = 11.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("obsidian" to "Obsidian", "gold" to "Amber", "midnight" to "Midnight", "onyx" to "Onyx").forEach { (id, label) ->
+            FilterChip(
+                selected = prefs.globalChatTheme == id,
+                onClick = { onUpdatePrefs { it.copy(globalChatTheme = id) } },
+                label = { Text(label, fontSize = 11.sp) }
+            )
+        }
+    }
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    Text("Global Chat Wallpaper", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onPickWallpaper, modifier = Modifier.weight(1f)) { Text("Choose Photo Wallpaper", color = goldText, fontSize = 12.sp) }
+        if (prefs.globalChatWallpaper.isNotBlank()) {
+            OutlinedButton(onClick = { onUpdatePrefs { it.copy(globalChatWallpaper = "") } }) { Text("Clear", color = DangerRed, fontSize = 12.sp) }
+        }
+    }
+}
+
+@Composable
+private fun NotificationsSettingsPage(
+    prefs: AppPrefs,
+    mainText: Color,
+    mutedText: Color,
+    goldText: Color,
+    onUpdatePrefs: ((AppPrefs) -> AppPrefs) -> Unit
+) {
+    PrivacySwitchRow("Message alerts", "Show system notifications for incoming messages.", prefs.notifMessages, mainText, mutedText) { onUpdatePrefs { p -> p.copy(notifMessages = it) } }
+    PrivacySwitchRow("In-app sounds", "Play subtle sounds when sending and receiving messages.", prefs.notifSounds, mainText, mutedText) { onUpdatePrefs { p -> p.copy(notifSounds = it) } }
+    PrivacySwitchRow("Vibration", "Vibrate on incoming messages and requests.", prefs.notifVibrate, mainText, mutedText) { onUpdatePrefs { p -> p.copy(notifVibrate = it) } }
+    PrivacySwitchRow("Moment likes & comments", "Notify when someone reacts to your Moments.", prefs.notifMoments, mainText, mutedText) { onUpdatePrefs { p -> p.copy(notifMoments = it) } }
+    PrivacySwitchRow("Connection requests", "Notify when someone adds or accepts you.", prefs.notifRequests, mainText, mutedText) { onUpdatePrefs { p -> p.copy(notifRequests = it) } }
+    Spacer(Modifier.height(4.dp))
+    Text("Notification tone", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Chime", "Pulse", "Silent").forEach { tone ->
+            FilterChip(selected = prefs.notifTone == tone, onClick = { onUpdatePrefs { it.copy(notifTone = tone) } }, label = { Text(tone) })
+        }
+    }
+}
+
+@Composable
+private fun StorageSettingsPage(
+    prefs: AppPrefs,
+    files: List<LocalMediaEntry>,
+    mainText: Color,
+    mutedText: Color,
+    goldText: Color,
+    onUpdatePrefs: ((AppPrefs) -> AppPrefs) -> Unit,
+    onDeleteFile: (String) -> Unit,
+    onClearCache: () -> Unit
+) {
+    Text("Auto-download over Mobile Data", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = prefs.mobileImages, onClick = { onUpdatePrefs { it.copy(mobileImages = !it.mobileImages) } }, label = { Text("Images", fontSize = 11.sp) })
+        FilterChip(selected = prefs.mobileAudio, onClick = { onUpdatePrefs { it.copy(mobileAudio = !it.mobileAudio) } }, label = { Text("Audio", fontSize = 11.sp) })
+        FilterChip(selected = prefs.mobileDocs, onClick = { onUpdatePrefs { it.copy(mobileDocs = !it.mobileDocs) } }, label = { Text("Docs", fontSize = 11.sp) })
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { onUpdatePrefs { it.copy(mobileImages = true, mobileAudio = true, mobileDocs = true) } }) { Text("Select All", color = goldText, fontSize = 11.sp) }
+        TextButton(onClick = { onUpdatePrefs { it.copy(mobileImages = false, mobileAudio = false, mobileDocs = false) } }) { Text("Disable All", color = mutedText, fontSize = 11.sp) }
+    }
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    Text("Auto-download over Wi-Fi", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = prefs.wifiImages, onClick = { onUpdatePrefs { it.copy(wifiImages = !it.wifiImages) } }, label = { Text("Images", fontSize = 11.sp) })
+        FilterChip(selected = prefs.wifiAudio, onClick = { onUpdatePrefs { it.copy(wifiAudio = !it.wifiAudio) } }, label = { Text("Audio", fontSize = 11.sp) })
+        FilterChip(selected = prefs.wifiDocs, onClick = { onUpdatePrefs { it.copy(wifiDocs = !it.wifiDocs) } }, label = { Text("Docs", fontSize = 11.sp) })
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { onUpdatePrefs { it.copy(wifiImages = true, wifiAudio = true, wifiDocs = true) } }) { Text("Select All", color = goldText, fontSize = 11.sp) }
+        TextButton(onClick = { onUpdatePrefs { it.copy(wifiImages = false, wifiAudio = false, wifiDocs = false) } }) { Text("Disable All", color = mutedText, fontSize = 11.sp) }
+    }
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    PrivacySwitchRow("HD media quality", "Off = Data Saver compression. On = Full HD uploads & downloads.", prefs.hdMediaQuality, mainText, mutedText) {
+        onUpdatePrefs { p -> p.copy(hdMediaQuality = it) }
+    }
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    val totalKb = (files.sumOf { it.sizeBytes } / 1024).coerceAtLeast(0)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Storage Manager (${files.size} files · $totalKb KB)", color = goldText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        if (files.isNotEmpty()) TextButton(onClick = onClearCache) { Text("Clear all", color = DangerRed, fontSize = 11.sp) }
+    }
+    if (files.isEmpty()) Text("No local media files stored on this device.", color = mutedText, fontSize = 12.sp)
+    else files.take(25).forEach { f ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(f.name, color = mainText, fontSize = 12.sp, maxLines = 1)
+                Text("${(f.sizeBytes / 1024).coerceAtLeast(1)} KB", color = mutedText, fontSize = 10.sp)
+            }
+            IconButton(onClick = { onDeleteFile(f.path) }) { Icon(Icons.Default.Delete, "Delete file", tint = DangerRed, modifier = Modifier.size(18.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun UpdatesSettingsPage(state: SocialUiState, mainText: Color, mutedText: Color, goldText: Color, onCheckUpdates: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MetallicGold.copy(alpha = 0.08f), border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.3f))) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Spectre Social v${BuildConfig.VERSION_NAME}", color = mainText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Build ${BuildConfig.VERSION_CODE} · Stable Channel · Verified Permanent Release Key", color = goldText, fontSize = 11.sp)
+            Text("Updates download directly in-app and preserve all your chats, settings, and local media.", color = mutedText, fontSize = 12.sp)
+        }
+    }
+    Button(
+        onClick = onCheckUpdates,
+        enabled = !state.checkingUpdate,
+        modifier = Modifier.fillMaxWidth().height(50.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
+    ) { Text(if (state.checkingUpdate) "Checking Spectre Releases..." else "Check for Updates Now", fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun AboutAndFaqPage(mainText: Color, mutedText: Color, goldText: Color) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Image(painterResource(R.drawable.spectre_logo), "Spectre Social", Modifier.size(72.dp))
+        Text("Spectre Social", color = mainText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · Limitless by Design", color = goldText, fontSize = 12.sp)
+    }
+    Spacer(Modifier.height(4.dp))
+    Text("RELEASE CHANGELOG", color = goldText, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+    Text("• v1.6.0: Original Bento Control Hub, Light & Dark modes, Global Chat Wallpapers, 14-day username lock, Admin-gated email changes, 4 independent privacy toggles, Auto-download matrix, Storage Manager.\n• v1.5.0: Chats header search, clickable notifications, Moment Activity screen, sounds & system alerts, Spectre Support chat.\n• v1.4.0: Animated Splash, first-time Welcome screen, Forgot Password, system Back navigation, Chat tools drawer.\n• v1.3.0: Floating glass nav, Chat Lock PIN, Restricted Chat, Groups, Moments crop & camera.", color = mutedText, fontSize = 12.sp)
+
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    Text("FREQUENTLY ASKED QUESTIONS", color = goldText, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+    val faqs = listOf(
+        "What is Ghost Mode?" to "Ghost Mode sends view-once photos and voice notes. Once opened and closed by the recipient, they vanish from both the phone and cloud storage.",
+        "Why is there a 14-day username limit?" to "To prevent impersonation and keep Spectre IDs trustworthy, usernames can be changed once every 14 days.",
+        "What happens when I set my account Dormant?" to "Your profile disappears from other users immediately. When you log back in and tap Activate Account, it reactivates within 1 hour with all data intact.",
+        "How does cloud media cleanup work?" to "Photos and voice notes are stored in the cloud only until downloaded to your device, then deleted from the cloud automatically."
+    )
+    faqs.forEach { (q, a) ->
+        var open by remember { mutableStateOf(false) }
+        Surface(
+            Modifier.fillMaxWidth().clickable { open = !open },
+            shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = 0.04f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(q, color = mainText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                if (open) Text(a, color = mutedText, fontSize = 12.sp)
             }
         }
     }

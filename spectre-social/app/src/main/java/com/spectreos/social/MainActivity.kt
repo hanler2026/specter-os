@@ -142,10 +142,14 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
         }
     }
 
+    SpectreSocialTheme(darkTheme = !state.appPrefs.isLightMode) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(Color(0xFF23180A), Color(0xFF0E1017), Color(0xFF07080C), Color(0xFF16120B))))
+            .background(
+                if (state.appPrefs.isLightMode) Brush.linearGradient(listOf(IvoryBg, Color(0xFFEDE7DA), IvoryBg))
+                else Brush.linearGradient(listOf(Color(0xFF23180A), Color(0xFF0E1017), Color(0xFF07080C), Color(0xFF16120B)))
+            )
     ) {
         when {
             !state.signedIn && !state.hasSeenWelcome -> SpectreWelcomeScreen(
@@ -184,14 +188,16 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
             showSettings -> SettingsHubScreen(
                 state = state,
                 onBack = { showSettings = false },
-                onPresenceChanged = vm::setPresenceVisible,
-                onReceiptsChanged = vm::setReadReceiptsVisible,
+                onUpdatePrivacy = vm::updateGranularPrivacy,
                 onChangeUsername = vm::changeUsername,
-                onChangeEmail = vm::updateEmail,
-                onChangePassword = vm::updatePassword,
+                onRequestEmailChange = vm::requestEmailChangeVerified,
+                onChangePasswordVerified = vm::updatePasswordVerified,
                 onUnblock = vm::unblockUser,
                 onUnarchive = { vm.setConversationArchived(it, false) },
                 onSetChatLockPin = vm::setChatLockPin,
+                onUpdatePrefs = vm::updateAppPrefs,
+                onRefreshMedia = vm::refreshLocalMediaFiles,
+                onDeleteMediaFile = vm::deleteLocalMediaFile,
                 onClearCache = vm::clearLocalMediaCache,
                 onCheckUpdates = vm::checkForUpdates,
                 onOpenSupportChat = { vm.loadSupportMessages(); showSupportChat = true },
@@ -414,6 +420,7 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
         if (showSplash) {
             SpectreSplashOverlay(onFinished = { showSplash = false })
         }
+    }
     }
 }
 
@@ -998,8 +1005,9 @@ private fun ChatThreadScreen(
     }
     LaunchedEffect(displayedMessages.size) { if (displayedMessages.isNotEmpty() && searchQuery.isBlank()) list.animateScrollToItem(displayedMessages.lastIndex) }
 
-    val themeBrush = remember(state.activeChatTheme) {
-        when (state.activeChatTheme) {
+    val effectiveTheme = if (state.activeChatTheme == "obsidian") state.appPrefs.globalChatTheme else state.activeChatTheme
+    val themeBrush = remember(effectiveTheme) {
+        when (effectiveTheme) {
             "gold" -> Brush.verticalGradient(listOf(Color(0xFF1F160A), Color(0xFF0A0908)))
             "midnight" -> Brush.verticalGradient(listOf(Color(0xFF0B101D), Color(0xFF05070C)))
             "onyx" -> Brush.verticalGradient(listOf(Color(0xFF111111), Color(0xFF040404)))
@@ -1048,7 +1056,17 @@ private fun ChatThreadScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(themeBrush).imePadding()) {
+    Box(Modifier.fillMaxSize().background(themeBrush)) {
+        if (state.appPrefs.globalChatWallpaper.isNotBlank()) {
+            AsyncImage(
+                model = Uri.parse(state.appPrefs.globalChatWallpaper),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = 0.28f
+            )
+        }
+        Column(Modifier.fillMaxSize().imePadding()) {
         if (selectedIds.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().background(Color(0xF0151412)).padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1459,6 +1477,7 @@ private fun ChatThreadScreen(
                 }
             }
         }
+    }
     }
 
     if (showChatMenuSheet) {

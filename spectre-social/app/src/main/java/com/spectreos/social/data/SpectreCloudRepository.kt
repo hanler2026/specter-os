@@ -41,6 +41,31 @@ data class SupportMessageItem(
     val createdAt: String
 )
 
+data class LocalMediaEntry(
+    val path: String,
+    val name: String,
+    val sizeBytes: Long
+)
+
+data class AppPrefs(
+    val isLightMode: Boolean = false,
+    val globalChatTheme: String = "obsidian",
+    val globalChatWallpaper: String = "",
+    val notifMessages: Boolean = true,
+    val notifSounds: Boolean = true,
+    val notifVibrate: Boolean = true,
+    val notifTone: String = "Chime",
+    val notifMoments: Boolean = true,
+    val notifRequests: Boolean = true,
+    val mobileImages: Boolean = true,
+    val mobileAudio: Boolean = true,
+    val mobileDocs: Boolean = false,
+    val wifiImages: Boolean = true,
+    val wifiAudio: Boolean = true,
+    val wifiDocs: Boolean = true,
+    val hdMediaQuality: Boolean = false
+)
+
 data class UserProfile(
     val id: String,
     val username: String,
@@ -55,7 +80,12 @@ data class UserProfile(
     val dormantAt: String? = null,
     val reactivateAt: String? = null,
     val deletionRequestedAt: String? = null,
-    val phoneNumber: String = ""
+    val phoneNumber: String = "",
+    val showOnlineStatus: Boolean = true,
+    val showLastSeen: Boolean = true,
+    val showChatReadReceipts: Boolean = true,
+    val showMomentViews: Boolean = true,
+    val usernameChangedAt: String? = null
 )
 
 data class ConversationItem(
@@ -516,7 +546,7 @@ class SpectreCloudRepository(private val appContext: Context) {
     suspend fun fetchMyProfile(): Result<UserProfile> = withContext(Dispatchers.IO) {
         val uid = currentUserId ?: return@withContext Result.failure(Exception("Not signed in"))
         request("/rest/v1/rpc/spectre_check_account_status", "POST", JSONObject())
-        val (code, text) = request("/rest/v1/profiles?id=eq.$uid&select=id,username,display_name,about,avatar_url,show_activity,last_seen_at,show_read_receipts,account_status,dormant_at,reactivate_at,deletion_requested_at,phone_number")
+        val (code, text) = request("/rest/v1/profiles?id=eq.$uid&select=id,username,display_name,about,avatar_url,show_activity,last_seen_at,show_read_receipts,account_status,dormant_at,reactivate_at,deletion_requested_at,phone_number,show_online_status,show_last_seen,show_chat_read_receipts,show_moment_views,username_changed_at")
         if (code !in 200..299) return@withContext Result.failure(Exception("Failed to load profile"))
         val arr = JSONArray(text)
         if (arr.length() == 0) return@withContext Result.failure(Exception("Your Spectre ID profile is not ready yet."))
@@ -534,7 +564,12 @@ class SpectreCloudRepository(private val appContext: Context) {
                 dormantAt = o.optCleanString("dormant_at"),
                 reactivateAt = o.optCleanString("reactivate_at"),
                 deletionRequestedAt = o.optCleanString("deletion_requested_at"),
-                phoneNumber = o.optString("phone_number")
+                phoneNumber = o.optString("phone_number"),
+                showOnlineStatus = o.optBoolean("show_online_status", true),
+                showLastSeen = o.optBoolean("show_last_seen", true),
+                showChatReadReceipts = o.optBoolean("show_chat_read_receipts", true),
+                showMomentViews = o.optBoolean("show_moment_views", true),
+                usernameChangedAt = o.optCleanString("username_changed_at")
             )
         cacheProfile(profile)
         Result.success(profile)
@@ -561,6 +596,92 @@ class SpectreCloudRepository(private val appContext: Context) {
             Result.success(clean)
         } else Result.failure(Exception(parseError(text, "Could not change username")))
     }
+
+    suspend fun requestEmailChangeVerified(currentPassword: String, newEmail: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val verified = verifyAccountPassword(currentPassword).getOrDefault(false)
+        if (!verified) return@withContext Result.failure(Exception("Current password is incorrect."))
+        val (code, text) = request("/rest/v1/rpc/spectre_request_email_change", "POST", JSONObject().put("new_email", newEmail.trim()))
+        if (code in 200..299) Result.success(Unit)
+        else Result.failure(Exception(parseError(text, "Could not submit email change request.")))
+    }
+
+    suspend fun updateAuthPasswordVerified(oldPassword: String, newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (oldPassword.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter your current password."))
+        if (newPassword.length < 8) return@withContext Result.failure(IllegalArgumentException("Use a new password with at least 8 characters."))
+        val verified = verifyAccountPassword(oldPassword).getOrDefault(false)
+        if (!verified) return@withContext Result.failure(Exception("Current password is incorrect. Password was not changed."))
+        val (code, text) = request("/auth/v1/user", "PUT", JSONObject().put("password", newPassword))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not update password")))
+    }
+
+    suspend fun updateGranularPrivacy(
+        onlineStatus: Boolean? = null,
+        lastSeen: Boolean? = null,
+        chatReceipts: Boolean? = null,
+        momentViews: Boolean? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("p_online", onlineStatus ?: JSONObject.NULL)
+            .put("p_last_seen", lastSeen ?: JSONObject.NULL)
+            .put("p_chat_receipts", chatReceipts ?: JSONObject.NULL)
+            .put("p_moment_views", momentViews ?: JSONObject.NULL)
+        val (code, text) = request("/rest/v1/rpc/spectre_update_privacy", "POST", body)
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not update privacy setting")))
+    }
+
+    fun loadAppPrefs(): AppPrefs = AppPrefs(
+        isLightMode = prefs.getBoolean("pref_light_mode", false),
+        globalChatTheme = prefs.getString("pref_global_chat_theme", "obsidian") ?: "obsidian",
+        globalChatWallpaper = prefs.getString("pref_global_chat_wallpaper", "") ?: "",
+        notifMessages = prefs.getBoolean("pref_notif_messages", true),
+        notifSounds = prefs.getBoolean("pref_notif_sounds", true),
+        notifVibrate = prefs.getBoolean("pref_notif_vibrate", true),
+        notifTone = prefs.getString("pref_notif_tone", "Chime") ?: "Chime",
+        notifMoments = prefs.getBoolean("pref_notif_moments", true),
+        notifRequests = prefs.getBoolean("pref_notif_requests", true),
+        mobileImages = prefs.getBoolean("pref_mob_img", true),
+        mobileAudio = prefs.getBoolean("pref_mob_aud", true),
+        mobileDocs = prefs.getBoolean("pref_mob_doc", false),
+        wifiImages = prefs.getBoolean("pref_wifi_img", true),
+        wifiAudio = prefs.getBoolean("pref_wifi_aud", true),
+        wifiDocs = prefs.getBoolean("pref_wifi_doc", true),
+        hdMediaQuality = prefs.getBoolean("pref_hd_media", false)
+    )
+
+    fun saveAppPrefs(p: AppPrefs) {
+        prefs.edit()
+            .putBoolean("pref_light_mode", p.isLightMode)
+            .putString("pref_global_chat_theme", p.globalChatTheme)
+            .putString("pref_global_chat_wallpaper", p.globalChatWallpaper)
+            .putBoolean("pref_notif_messages", p.notifMessages)
+            .putBoolean("pref_notif_sounds", p.notifSounds)
+            .putBoolean("pref_notif_vibrate", p.notifVibrate)
+            .putString("pref_notif_tone", p.notifTone)
+            .putBoolean("pref_notif_moments", p.notifMoments)
+            .putBoolean("pref_notif_requests", p.notifRequests)
+            .putBoolean("pref_mob_img", p.mobileImages)
+            .putBoolean("pref_mob_aud", p.mobileAudio)
+            .putBoolean("pref_mob_doc", p.mobileDocs)
+            .putBoolean("pref_wifi_img", p.wifiImages)
+            .putBoolean("pref_wifi_aud", p.wifiAudio)
+            .putBoolean("pref_wifi_doc", p.wifiDocs)
+            .putBoolean("pref_hd_media", p.hdMediaQuality)
+            .apply()
+    }
+
+    fun listLocalMediaFiles(): List<LocalMediaEntry> {
+        val out = mutableListOf<LocalMediaEntry>()
+        listOf(File(appContext.filesDir, "media"), File(appContext.filesDir, "moments_cache")).forEach { root ->
+            if (root.exists()) {
+                root.walkTopDown().filter { it.isFile }.forEach { f ->
+                    out.add(LocalMediaEntry(f.absolutePath, f.name, f.length()))
+                }
+            }
+        }
+        return out.sortedByDescending { it.sizeBytes }
+    }
+
+    fun deleteLocalMediaFile(path: String): Boolean = runCatching { File(path).delete() }.getOrDefault(false)
 
     suspend fun updateAuthEmail(newEmail: String): Result<Unit> = withContext(Dispatchers.IO) {
         val (code, text) = request("/auth/v1/user", "PUT", JSONObject().put("email", newEmail.trim()))
