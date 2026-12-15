@@ -5,14 +5,15 @@ plugins {
 
 android {
     namespace = "com.spectreos.social"
-    compileSdk = 34
+    compileSdk = 35
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.spectreos.social"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         buildConfigField("String", "SPECTRE_CLOUD_URL", "\"https://lvfgxjgzcrezybzsdnen.supabase.co\"")
         buildConfigField("String", "SPECTRE_CLOUD_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2Zmd4amd6Y3JlenlienNkbmVuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTMyODAsImV4cCI6MjExMjY2OTI4MH0.U8N7F6ezvKqMf0YYrJ0cN2MlSMVGsCXJ4HvjC5xoqfk\"")
@@ -48,5 +49,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.7.7")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

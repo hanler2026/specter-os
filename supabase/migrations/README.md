@@ -1,0 +1,36 @@
+# Spectre Supabase migrations
+
+These SQL files define the database schema and access policies used by Spectre
+Cloud and Spectre Social. The credential file in the project root is private and
+must never be committed.
+
+## Existing script order
+
+Apply the scripts in this order when creating a fresh database:
+
+1. `001_init_spectre_cloud.sql`
+2. `002_specter_crm.sql`
+3. `002_spectre_social_schema.sql`
+4. `003_private_profiles.sql`
+5. `004_spectre_social_accounts.sql`
+6. `005_spectre_social_chat_presence.sql`
+7. `006_spectre_connections.sql`
+8. `007_spectre_moment_engagement.sql`
+9. `008_spectre_chat_realtime.sql`
+
+The two `002_` files predate a unified migration-numbering convention. Keep the
+order above for a new project; do not infer order by filename alone.
+
+## Current project status
+
+The configured project has migrations 005–008 applied through the Supabase
+Management API. Those API executions do not automatically create Supabase CLI
+migration-history records. Before using `supabase db push` on that existing
+project, reconcile its migration history with the schema first. Do not rerun the
+scripts blindly against production data.
+
+## Credential handling
+
+Never commit database passwords, Management API access tokens, service-role
+keys, or `.env` files. Android uses the public anon key with Row Level Security;
+administrative credentials belong in a trusted deployment environment only.

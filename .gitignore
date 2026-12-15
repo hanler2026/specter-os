@@ -29,3 +29,13 @@ config.local.json
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Keep Spectre Social's local Gradle outputs out of source control.
+/spectre-social/.gradle/
+/spectre-social/**/build/
+
+# Supabase project credentials are ignored above. Version the SQL schema only.
+!supabase/
+!supabase/migrations/
+!supabase/migrations/*.sql
+!supabase/migrations/README.md
