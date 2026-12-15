@@ -16,7 +16,7 @@ Read the [architecture blueprint](docs/architecture/SPECTER_OS_ARCHITECTURE.md) 
 - Supplied Specter branding, wallpapers, and desktop/login/settings mockups.
 - Wine, Flatpak, Waydroid, AI, mobile, trading, and developer integrations exist at varying prototype maturity. Waydroid is not installed in the base image. They are not a promise that every Windows, Android, macOS, or iOS app works.
 
-The Linux account used to enter the live USB is separate from Specter ID. A Gmail/Yahoo/other email address can be used as a Specter ID login; it does not provide a Specter mailbox. The repository does not contain a Specter mail service.
+The live USB automatically enters a temporary local `specter` Linux session. That local account is separate from Specter ID. A Gmail/Yahoo/other email address can be used later in the Specter account app; it does not provide a Specter mailbox. The repository does not contain a Specter mail service.
 
 ## Image build
 
@@ -34,13 +34,13 @@ The helper writes a developer ISO and SHA-256 file under dist/. The repository c
 
 After downloading the ISO and checksum together, verify them from the folder containing both files with `sha256sum -c specter-os-*.sha256`.
 
-For the live preview, sign in as user specter with password live. These are Debian Live demonstration credentials; the image is not an installed-system account.
+The live preview should open the desktop automatically as the temporary `specter` Linux user. If a login prompt appears, the fallback Debian Live demonstration credentials are username `specter` and password `live`. They are local Linux credentials, not a Specter ID or Supabase password, and this image does not install an operating system or create a permanent user.
 
 GitHub Actions contains the **Build Specter OS Prototype ISO** workflow. It runs repository and Debian package-index checks before the image build, verifies the ISO checksum, and publishes the ISO, checksum, and build metadata as the `specter-os-prototype-iso` artifact. Pushing changes does not mean the image has been built, booted, or hardware-tested; review that workflow's logs and artifact. This image still opens a Plasma desktop while the Specter compositor and shell are being engineered.
 
 ## Supabase setup
 
-The image reads only the public Supabase project URL and anon key from os/config/includes.chroot/etc/specter/cloud.json. Never include service-role or secret keys in the image, app bundle, repository, or browser code.
+The image reads only the public Supabase project URL and anon key from os/config/includes.chroot/etc/specter/cloud.json. After the desktop starts, the local account app sends email/password requests to Supabase Auth; a successful session then authorizes CRM requests protected by the SQL row-level security policies. This does not authenticate the Linux desktop session. Never include service-role or secret keys in the image, app bundle, repository, or browser code.
 
 For a new project, apply these migrations in order in the Supabase SQL Editor:
 
@@ -48,7 +48,7 @@ For a new project, apply these migrations in order in the Supabase SQL Editor:
     supabase/migrations/002_specter_crm.sql
     supabase/migrations/003_private_profiles.sql
 
-If migration 001 is already installed, apply 002 and 003. Signup requires network access and a configured Supabase project. Email confirmation depends on the Supabase Auth settings; the repo does not currently provide SMTP or a mailbox service. Specter ID is cloud-app identity and does not replace the local Linux user/password.
+If migration 001 is already installed, apply 002 and 003. The GitHub ISO workflow does not deploy these migrations or change Supabase Auth settings; the cloud schema must be applied in the Supabase project. Signup requires network access and a configured Supabase project. Email confirmation depends on Supabase Auth settings; the repo does not provide SMTP or a mailbox service. Specter ID is cloud-app identity and does not replace the local Linux user/password.
 
 ## Run the web prototype
 

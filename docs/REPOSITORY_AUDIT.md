@@ -21,7 +21,7 @@ The inventory contained 147 regular files in scope, of which 133 were Git-tracke
 4. Before this audit, the configure hook attempted to chmod a deleted specter-session-init script and a native CRM file that does not exist. With set -e, those missing chmod operands could stop live-build. These missing-file references are now removed.
 5. The native hub is a GTK launcher window, not a desktop shell. It previously listed a nonexistent native CRM command; it now labels and opens the existing browser CRM as a prototype.
 6. The gateway previously had no current user service to start it. A systemd user unit and global enablement are now present; the hub and welcome windows remain normal apps and are not forced open as the desktop session.
-7. The build uses Debian Live's noautologin option and username=specter. The live account's documented default password is the Debian Live password; this is only a temporary live-session credential and must not become the installed user's password.
+7. The build previously combined Debian Live's `noautologin` option with a LightDM config that cleared the autologin user, causing a manual login prompt during the preview. The preview now autologs into the temporary `specter` user; `specter`/`live` remains the fallback Debian Live credential and must not become an installed user's password.
 8. The live-build command sets debian-installer to none. Stale Calamares branding is removed from the image overlay; there is no supported installer until a clean install is implemented and demonstrated. The build script labels its output a live ISO prototype.
 
 ### OS integration and security
@@ -67,6 +67,7 @@ The inventory contained 147 regular files in scope, of which 133 were Git-tracke
 - Corrected app-compatibility status text and Android runtime claims; tightened the mobile WebView's file, navigation, and permission behavior, and labelled remote control as a prototype.
 - Replaced the Wall Street Edge installer helper's global process/cache deletion with local prerequisite checks and corrected the trading project's installation documentation.
 - Removed the obsolete labwc TTY autostart path from the active image configuration; it conflicts with the current LightDM/Plasma session.
+- Removed the contradictory no-autologin settings from the live-preview boot path; LightDM now starts the temporary Specter session automatically while the image remains live-only.
 - Removed the unvalidated Calamares installer package and launcher from the live image, so the current USB image is explicitly preview-only.
 - Removed stale Calamares branding files from the image overlay so an unimplemented installer is not shipped as if ready.
 - Removed the inactive GNOME Shell/dconf dock configuration and unused GNOME theme from the Plasma prototype image, along with the Chromium-backed Control Center launcher; retained the browser UI as an explicitly labelled app prototype.

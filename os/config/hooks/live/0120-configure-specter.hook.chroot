@@ -36,7 +36,9 @@ cat > /etc/lightdm/lightdm.conf.d/60-specter.conf <<'EOF'
 greeter-session=lightdm-gtk-greeter
 user-session=specter
 allow-guest=false
-autologin-user=
+autologin-user=specter
+autologin-user-timeout=0
+autologin-session=specter
 EOF
 cat > /etc/lightdm/lightdm-gtk-greeter.conf.d/60-specter.conf <<'EOF'
 [greeter]

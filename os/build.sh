@@ -70,7 +70,7 @@ lb config \
   --debian-installer none \
   --binary-images iso-hybrid \
   --bootloaders "grub-efi,syslinux" \
-  --bootappend-live "boot=live components quiet splash noautologin username=specter user-fullname=Specter_User hostname=specter-os persistence" \
+  --bootappend-live "boot=live components quiet splash username=specter user-fullname=Specter_User hostname=specter-os persistence" \
   --iso-application "Specter OS ${VERSION}" \
   --iso-volume "SPECTER_OS" \
   --apt-recommends true \

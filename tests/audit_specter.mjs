@@ -68,9 +68,10 @@ check(!configureHook.includes("specter-session-init") && !configureHook.includes
 check(configureHook.includes('sed -i "s|^${key}=.*|${key}=\\"${value}\\"|"'), "OS release branding preserves spaces inside quoted values");
 check(configureHook.includes("specter-ai-gateway.service"), "Image hook enables the local gateway unit");
 check(buildScript.includes('if [ "${SUITE}" != "trixie" ]'), "ISO build is limited to the configured Debian suite");
+check(buildScript.includes("username=specter") && !buildScript.includes("noautologin"), "Live image creates its Specter preview user without disabling autologin");
 check(buildScript.includes('cd "${DIST_DIR}" && sha256sum "${ISO_NAME}"') && containerBuild.includes("--exclude=dist") && wslBuild.includes("--exclude=dist"), "Build helpers create verifiable checksums and omit stale output artifacts");
 check(fs.existsSync(path.join(root, "os/config/includes.chroot/etc/systemd/user/specter-ai-gateway.service")), "Gateway user service exists");
-check(lightdmConfig.includes("user-session=specter") && lightdmConfig.includes("greeter-session=lightdm-gtk-greeter"), "LightDM selects the configured Specter login and session");
+check(lightdmConfig.includes("user-session=specter") && lightdmConfig.includes("autologin-user=specter") && lightdmConfig.includes("autologin-session=specter") && lightdmConfig.includes("greeter-session=lightdm-gtk-greeter"), "LightDM starts the live Specter session automatically");
 check(sessionDesktop.includes("Exec=/usr/local/bin/specter-session") && sessionDesktop.includes("TryExec=/usr/bin/startplasma-wayland") && sessionLauncher.includes("startplasma-wayland"), "The selected native Wayland session has a matching launcher");
 const overlayPath = (value) => path.join(root, "os/config/includes.chroot", value.replace(/^[/\\]+/, ""));
 check(
