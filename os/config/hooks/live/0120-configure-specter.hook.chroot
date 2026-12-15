@@ -16,7 +16,7 @@ set_os_release_field() {
   key="$1"
   value="$2"
   if grep -q "^$key=" /etc/os-release; then
-    sed -i "s|^$key=.*|$key="$value"|" /etc/os-release
+    sed -i "s|^${key}=.*|${key}=\"${value}\"|" /etc/os-release
   else
     printf '%s="%s"\n' "$key" "$value" >> /etc/os-release
   fi

@@ -65,6 +65,7 @@ check(!fs.existsSync(path.join(root, "os/config/includes.chroot/etc/calamares/br
 const wineHook = read("os/config/hooks/live/0090-enable-wine32.hook.chroot");
 check(!/(^|\s)libgnutls30(?::i386)?(\s|$)/m.test(wineHook) && packageList.includes("bluez-firmware"), "Image uses Trixie-compatible Wine32 setup and declares Bluetooth firmware");
 check(!configureHook.includes("specter-session-init") && !configureHook.includes("native/crm.py"), "Image hook has no deleted app references");
+check(configureHook.includes('sed -i "s|^${key}=.*|${key}=\\"${value}\\"|"'), "OS release branding preserves spaces inside quoted values");
 check(configureHook.includes("specter-ai-gateway.service"), "Image hook enables the local gateway unit");
 check(buildScript.includes('if [ "${SUITE}" != "trixie" ]'), "ISO build is limited to the configured Debian suite");
 check(buildScript.includes('cd "${DIST_DIR}" && sha256sum "${ISO_NAME}"') && containerBuild.includes("--exclude=dist") && wslBuild.includes("--exclude=dist"), "Build helpers create verifiable checksums and omit stale output artifacts");
