@@ -23,6 +23,9 @@ venv/
 .env.local
 config.local.json
 *.key
+*.jks
+*.keystore
+Spectre-Signing/
 *SupaBase*
 *supabase-secrets*
 

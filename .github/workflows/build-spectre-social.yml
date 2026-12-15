@@ -26,14 +26,29 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build Spectre Social Jetpack Compose APK
+      - name: Restore Permanent Spectre Signing Keystore
+        env:
+          SPECTRE_KEYSTORE_BASE64: ${{ secrets.SPECTRE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SPECTRE_KEYSTORE_BASE64" ]; then
+            echo "ERROR: SPECTRE_KEYSTORE_BASE64 secret is missing."
+            exit 1
+          fi
+          echo "$SPECTRE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/spectre-social-release.jks"
+
+      - name: Build Signed Spectre Social Release APK
+        env:
+          SPECTRE_KEYSTORE_PATH: ${{ runner.temp }}/spectre-social-release.jks
+          SPECTRE_KEYSTORE_PASSWORD: ${{ secrets.SPECTRE_KEYSTORE_PASSWORD }}
+          SPECTRE_KEY_ALIAS: ${{ secrets.SPECTRE_KEY_ALIAS }}
+          SPECTRE_KEY_PASSWORD: ${{ secrets.SPECTRE_KEY_PASSWORD }}
         run: |
           cd spectre-social
-          gradle assembleDebug --no-daemon
+          gradle assembleRelease --no-daemon
 
-      - name: Upload Spectre Social APK Artifact
+      - name: Upload Signed Spectre Social APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: spectre-social-apk
-          path: spectre-social/app/build/outputs/apk/debug/*.apk
+          path: spectre-social/app/build/outputs/apk/release/*.apk
           retention-days: 14

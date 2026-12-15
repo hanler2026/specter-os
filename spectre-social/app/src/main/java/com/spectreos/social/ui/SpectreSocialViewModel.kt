@@ -64,7 +64,9 @@ data class SocialUiState(
     val activeGhostMedia: ActiveGhostMedia? = null,
     val updateInfo: AppUpdateInfo? = null,
     val checkingUpdate: Boolean = false,
-    val updateDownloadProgress: Int? = null
+    val updateDownloadProgress: Int? = null,
+    val usernameAvailability: Boolean? = null,
+    val checkingUsername: Boolean = false
 )
 
 class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
@@ -84,6 +86,7 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     )
     val state: StateFlow<SocialUiState> = _state.asStateFlow()
     private var searchJob: Job? = null
+    private var usernameCheckJob: Job? = null
     private var peerTypingJob: Job? = null
     private var realtimeSubscription: SpectreRealtimeChat? = null
     private var presenceJob: Job? = null
@@ -107,6 +110,25 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             }.onFailure { err ->
                 _state.value = _state.value.copy(loading = false, statusMessage = err.message ?: "Sign-in failed")
             }
+        }
+    }
+
+    fun checkUsernameAvailability(username: String) {
+        usernameCheckJob?.cancel()
+        val clean = username.trim().removePrefix("@").lowercase()
+        val valid = Regex("^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$").matches(clean) && listOf("..", "._", "_.").none(clean::contains)
+        if (!valid) {
+            _state.value = _state.value.copy(usernameAvailability = null, checkingUsername = false)
+            return
+        }
+        _state.value = _state.value.copy(checkingUsername = true, usernameAvailability = null)
+        usernameCheckJob = viewModelScope.launch {
+            delay(300)
+            val res = repo.checkUsernameAvailable(clean)
+            _state.value = _state.value.copy(
+                checkingUsername = false,
+                usernameAvailability = res.getOrNull()
+            )
         }
     }
 

@@ -348,12 +348,28 @@ class SpectreCloudRepository(private val appContext: Context) {
         o.optInt("comment_count")
     )
 
+    suspend fun checkUsernameAvailable(usernameRaw: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val cleanUser = usernameRaw.trim().removePrefix("@").lowercase(Locale.ROOT)
+        if (!Regex("^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$").matches(cleanUser) ||
+            listOf("..", "._", "_.").any(cleanUser::contains)) {
+            return@withContext Result.success(false)
+        }
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_username_available", "POST",
+            JSONObject().put("candidate", cleanUser), useUserToken = false
+        )
+        if (code !in 200..299) {
+            return@withContext Result.failure(Exception("Could not verify username availability. Check your connection."))
+        }
+        Result.success(text.trim().equals("true", ignoreCase = true))
+    }
+
     suspend fun signUp(email: String, password: String, usernameRaw: String, displayName: String): Result<UserProfile> =
         withContext(Dispatchers.IO) {
             val cleanUser = usernameRaw.trim().removePrefix("@").lowercase(Locale.ROOT)
             if (!Regex("^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$").matches(cleanUser) ||
                 listOf("..", "._", "_.").any(cleanUser::contains)) {
-                return@withContext Result.failure(IllegalArgumentException("Use 3–24 lowercase letters or numbers, with single dots or underscores between them."))
+                return@withContext Result.failure(IllegalArgumentException("Use 3-24 lowercase letters or numbers, with single dots or underscores between them."))
             }
             if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()) {
                 return@withContext Result.failure(IllegalArgumentException("Enter a valid email address."))
@@ -368,8 +384,11 @@ class SpectreCloudRepository(private val appContext: Context) {
                 "/rest/v1/rpc/spectre_username_available", "POST",
                 JSONObject().put("candidate", cleanUser), useUserToken = false
             )
-            if (availabilityCode in 200..299 && availabilityText.trim().equals("false", ignoreCase = true)) {
-                return@withContext Result.failure(Exception("Username @$cleanUser is already taken. Try another."))
+            if (availabilityCode !in 200..299) {
+                return@withContext Result.failure(Exception("Could not verify username availability. Please try again."))
+            }
+            if (!availabilityText.trim().equals("true", ignoreCase = true)) {
+                return@withContext Result.failure(Exception("Username @$cleanUser is already taken. Account was not created."))
             }
             val payload = JSONObject()
                 .put("email", email.trim())
@@ -402,11 +421,28 @@ class SpectreCloudRepository(private val appContext: Context) {
             fetchMyProfile()
         }
 
-    suspend fun signIn(email: String, password: String): Result<UserProfile> = withContext(Dispatchers.IO) {
-        val payload = JSONObject().put("email", email.trim()).put("password", password)
+    suspend fun signIn(identifier: String, password: String): Result<UserProfile> = withContext(Dispatchers.IO) {
+        val raw = identifier.trim()
+        val emailToUse = if (android.util.Patterns.EMAIL_ADDRESS.matcher(raw).matches()) {
+            raw.lowercase(Locale.ROOT)
+        } else {
+            val (resCode, resText) = request(
+                "/rest/v1/rpc/spectre_resolve_login_email", "POST",
+                JSONObject().put("identifier", raw), useUserToken = false
+            )
+            if (resCode !in 200..299) {
+                return@withContext Result.failure(Exception("Could not look up that Spectre username. Try again."))
+            }
+            val resolved = resText.trim().trim('"')
+            if (resolved.isBlank() || resolved == "null") {
+                return@withContext Result.failure(Exception("Invalid username or password."))
+            }
+            resolved
+        }
+        val payload = JSONObject().put("email", emailToUse).put("password", password)
         val (code, text) = request("/auth/v1/token?grant_type=password", "POST", payload, useUserToken = false)
         if (code !in 200..299) {
-            return@withContext Result.failure(Exception(parseError(text, "Invalid email or password")))
+            return@withContext Result.failure(Exception(parseError(text, "Invalid username, email, or password.")))
         }
         val json = JSONObject(text)
         val uid = json.optJSONObject("user")?.optString("id") ?: ""

@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
 fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showProfile by rememberSaveable { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -91,12 +92,12 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
             .background(Brush.linearGradient(listOf(Color(0xFF181108), Color(0xFF08090C), MatteBlack, Color(0xFF11100C))))
     ) {
         when {
-            !state.signedIn -> AuthScreen(state, vm::signIn, vm::signUp)
+            !state.signedIn -> AuthScreen(state, vm::signIn, vm::signUp, vm::checkUsernameAvailability)
             state.profile?.accountStatus == "dormant" -> DormantAccountScreen(
                 state = state,
                 onActivate = vm::requestAccountReactivation,
                 onRefresh = vm::refreshAll,
-                onSignOut = vm::signOut
+                onSignOut = { showProfile = false; vm.signOut() }
             )
             state.activeConversation != null -> {
                 val active = state.activeConversation!!
@@ -116,10 +117,27 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                     onDeleteForEveryone = vm::deleteMessageForEveryone
                 )
             }
+            showProfile -> ProfileScreen(
+                state = state,
+                onBack = { showProfile = false },
+                onUpdate = vm::updateProfile,
+                onPhoto = vm::uploadProfilePhoto,
+                onPresenceChanged = vm::setPresenceVisible,
+                onReceiptsChanged = vm::setReadReceiptsVisible,
+                onChangeUsername = vm::changeUsername,
+                onChangeEmail = vm::updateEmail,
+                onChangePassword = vm::updatePassword,
+                onUnblock = vm::unblockUser,
+                onClearCache = vm::clearLocalMediaCache,
+                onCheckUpdates = vm::checkForUpdates,
+                onSetDormant = { showProfile = false; vm.setAccountDormant() },
+                onRequestDeletion = { reason -> showProfile = false; vm.requestAccountDeletion(reason) },
+                onSignOut = { showProfile = false; vm.signOut() }
+            )
             else -> {
                 Scaffold(
                     containerColor = Color.Transparent,
-                    topBar = { SocialTopBar(state, vm::refreshAll) { selectedTab = 3; vm.loadBlockedUsers() } },
+                    topBar = { SocialTopBar(state) { showProfile = true; vm.loadBlockedUsers() } },
                     bottomBar = {
                         NavigationBar(containerColor = Color(0xE80B0D12), tonalElevation = 0.dp) {
                             val labels = listOf("Chats", "Moments", "People")
@@ -172,23 +190,7 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                                 onToggleCommentHidden = vm::toggleCommentHidden,
                                 onDeleteComment = vm::deleteMomentComment
                             )
-                            2 -> ConnectionsScreen(state, vm::startChatWith, vm::respondConnection)
-                            else -> ProfileScreen(
-                                state = state,
-                                onUpdate = vm::updateProfile,
-                                onPhoto = vm::uploadProfilePhoto,
-                                onPresenceChanged = vm::setPresenceVisible,
-                                onReceiptsChanged = vm::setReadReceiptsVisible,
-                                onChangeUsername = vm::changeUsername,
-                                onChangeEmail = vm::updateEmail,
-                                onChangePassword = vm::updatePassword,
-                                onUnblock = vm::unblockUser,
-                                onClearCache = vm::clearLocalMediaCache,
-                                onCheckUpdates = vm::checkForUpdates,
-                                onSetDormant = vm::setAccountDormant,
-                                onRequestDeletion = vm::requestAccountDeletion,
-                                onSignOut = vm::signOut
-                            )
+                            else -> ConnectionsScreen(state, vm::startChatWith, vm::respondConnection)
                         }
                     }
                 }
@@ -210,7 +212,7 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
 }
 
 @Composable
-private fun SocialTopBar(state: SocialUiState, onRefresh: () -> Unit, onProfile: () -> Unit) {
+private fun SocialTopBar(state: SocialUiState, onProfile: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Color(0xD907080B)).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
@@ -219,24 +221,28 @@ private fun SocialTopBar(state: SocialUiState, onRefresh: () -> Unit, onProfile:
             Image(painterResource(R.drawable.spectre_logo), "Spectre", Modifier.size(34.dp))
             Text("Spectre Social", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh", tint = TextMuted) }
-            Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onProfile)) {
-                UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 38.dp)
-            }
+        Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onProfile)) {
+            UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 38.dp)
         }
     }
 }
 
 @Composable
-private fun AuthScreen(state: SocialUiState, onSignIn: (String, String) -> Unit, onSignUp: (String, String, String, String) -> Unit) {
+private fun AuthScreen(
+    state: SocialUiState,
+    onSignIn: (String, String) -> Unit,
+    onSignUp: (String, String, String, String) -> Unit,
+    onCheckUsername: (String) -> Unit
+) {
     var creating by rememberSaveable { mutableStateOf(false) }
-    var email by rememberSaveable { mutableStateOf("") }
+    var emailOrUsername by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var displayName by rememberSaveable { mutableStateOf("") }
     var showPassword by rememberSaveable { mutableStateOf(false) }
     val validName = Regex("^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$").matches(username) && listOf("..", "._", "_.").none(username::contains)
+    val usernameBlocked = creating && (state.checkingUsername || state.usernameAvailability == false)
+
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 23.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
@@ -254,17 +260,35 @@ private fun AuthScreen(state: SocialUiState, onSignIn: (String, String) -> Unit,
                     ModeChip("Create account", creating) { creating = true }
                 }
                 Text(if (creating) "Claim your Spectre ID" else "Welcome back", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
-                Text(if (creating) "Choose a handle people can find you by." else "Sign in with your account email.", color = TextMuted, fontSize = 13.sp)
+                Text(if (creating) "Choose a unique handle people can find you by." else "Sign in with your username or email.", color = TextMuted, fontSize = 13.sp)
                 if (creating) {
+                    val userHint = when {
+                        username.isBlank() -> "3-24 characters · letters, numbers, dots, underscores"
+                        !validName -> "Start and end with a letter or number; use single dots or underscores."
+                        state.checkingUsername -> "Checking availability for @$username..."
+                        state.usernameAvailability == true -> "@$username is available"
+                        state.usernameAvailability == false -> "@$username is already taken — choose another"
+                        else -> "3-24 characters · letters, numbers, dots, underscores"
+                    }
                     SpectreField(
                         username,
-                        { raw -> username = raw.trim().removePrefix("@").lowercase(Locale.ROOT).filter { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' }.take(24) },
+                        { raw ->
+                            val clean = raw.trim().removePrefix("@").lowercase(Locale.ROOT)
+                                .filter { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' }.take(24)
+                            username = clean
+                            onCheckUsername(clean)
+                        },
                         "Username", leading = "@",
-                        supporting = if (username.isBlank() || validName) "3-24 characters · letters, numbers, dots, underscores" else "Start and end with a letter or number; use single dots or underscores."
+                        supporting = userHint
                     )
                     SpectreField(displayName, { displayName = it.take(48) }, "Display name")
                 }
-                SpectreField(email, { email = it }, "Email address", keyboard = KeyboardType.Email)
+                SpectreField(
+                    emailOrUsername,
+                    { emailOrUsername = it },
+                    if (creating) "Email address" else "Username or email",
+                    keyboard = if (creating) KeyboardType.Email else KeyboardType.Text
+                )
                 OutlinedTextField(
                     value = password, onValueChange = { password = it }, label = { Text("Password") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -279,8 +303,8 @@ private fun AuthScreen(state: SocialUiState, onSignIn: (String, String) -> Unit,
                 if (state.statusMessage.isNotBlank()) StatusMessage(state.statusMessage)
                 GoldButton(
                     text = if (state.loading) "Working..." else if (creating) "Create Spectre ID" else "Sign in securely",
-                    enabled = !state.loading && email.isNotBlank() && password.isNotBlank() && (!creating || validName && displayName.isNotBlank()),
-                    onClick = { if (creating) onSignUp(email, password, username, displayName) else onSignIn(email, password) }
+                    enabled = !state.loading && emailOrUsername.isNotBlank() && password.isNotBlank() && (!creating || (validName && displayName.isNotBlank() && !usernameBlocked)),
+                    onClick = { if (creating) onSignUp(emailOrUsername, password, username, displayName) else onSignIn(emailOrUsername, password) }
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Lock, null, tint = MetallicGold, modifier = Modifier.size(14.dp))
@@ -1366,6 +1390,7 @@ private fun shareMoment(context: Context, caption: String, mediaUrl: String) {
 @Composable
 private fun ProfileScreen(
     state: SocialUiState,
+    onBack: () -> Unit,
     onUpdate: (String, String, String) -> Unit,
     onPhoto: (ByteArray, String) -> Unit,
     onPresenceChanged: (Boolean) -> Unit,
@@ -1400,8 +1425,16 @@ private fun ProfileScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Profile & Settings", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = TextPrimary) }
+            Spacer(Modifier.width(4.dp))
+            Text("Profile & Settings", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Your identity, privacy, storage, and updates across Spectre.", color = TextMuted, fontSize = 13.sp)
 
         GlassPanel(Modifier.fillMaxWidth()) {
@@ -1501,6 +1534,7 @@ private fun ProfileScreen(
             Text("Sign out", color = TextMuted)
         }
         Spacer(Modifier.height(16.dp))
+        }
     }
 
     if (showUsernameDialog) {
