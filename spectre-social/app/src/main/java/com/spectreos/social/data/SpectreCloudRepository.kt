@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -24,7 +25,12 @@ data class UserProfile(
     val showActivity: Boolean = true,
     val lastSeenAt: String? = null,
     val connectionState: String = "none",
-    val showReadReceipts: Boolean = true
+    val showReadReceipts: Boolean = true,
+    val accountStatus: String = "active",
+    val dormantAt: String? = null,
+    val reactivateAt: String? = null,
+    val deletionRequestedAt: String? = null,
+    val phoneNumber: String = ""
 )
 
 data class ConversationItem(
@@ -37,7 +43,10 @@ data class ConversationItem(
     val peerAvatarUrl: String = "",
     val peerShowActivity: Boolean = false,
     val peerLastSeenAt: String? = null,
-    val lastMessage: String = ""
+    val lastMessage: String = "",
+    val isPinned: Boolean = false,
+    val markedUnread: Boolean = false,
+    val peerUnavailable: Boolean = false
 )
 
 data class ChatMessage(
@@ -50,7 +59,11 @@ data class ChatMessage(
     val createdAt: String = "",
     val replyToId: String? = null,
     val editedAt: String? = null,
-    val attachment: MessageAttachment? = null
+    val attachment: MessageAttachment? = null,
+    val deletedForEveryone: Boolean = false,
+    val scheduledFor: String? = null,
+    val ghostConsumedBy: List<String> = emptyList(),
+    val localFilePath: String? = null
 )
 
 data class MessageAttachment(
@@ -84,7 +97,26 @@ data class MomentItem(
     val likedByMe: Boolean = false,
     val viewedByMe: Boolean = false,
     val allowDownload: Boolean = false,
-    val allowReshare: Boolean = false
+    val allowReshare: Boolean = false,
+    val allowReplies: Boolean = true,
+    val allowComments: Boolean = true,
+    val commentsVisibility: String = "public",
+    val scheduledFor: String? = null,
+    val commentCount: Int = 0
+)
+
+data class MomentCommentItem(
+    val id: String,
+    val statusId: String,
+    val authorId: String,
+    val authorUsername: String,
+    val authorDisplayName: String,
+    val authorAvatarUrl: String,
+    val body: String,
+    val isHiddenFromPublic: Boolean,
+    val likeCount: Int,
+    val likedByMe: Boolean,
+    val createdAt: String
 )
 
 data class MomentEngagementItem(
@@ -96,8 +128,8 @@ data class MomentEngagementItem(
     val liked: Boolean
 )
 
-class SpectreCloudRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("spectre_social_session", Context.MODE_PRIVATE)
+class SpectreCloudRepository(private val appContext: Context) {
+    private val prefs = appContext.getSharedPreferences("spectre_social_session", Context.MODE_PRIVATE)
     private val baseUrl = BuildConfig.SPECTRE_CLOUD_URL.trimEnd('/')
     private val anonKey = BuildConfig.SPECTRE_CLOUD_KEY
     private val realtimeClient = OkHttpClient.Builder().pingInterval(25, java.util.concurrent.TimeUnit.SECONDS).build()
@@ -226,6 +258,11 @@ class SpectreCloudRepository(context: Context) {
         val json = userProfileJson(profile)
             .put("show_activity", profile.showActivity).put("last_seen_at", profile.lastSeenAt ?: JSONObject.NULL)
             .put("show_read_receipts", profile.showReadReceipts)
+            .put("account_status", profile.accountStatus)
+            .put("dormant_at", profile.dormantAt ?: JSONObject.NULL)
+            .put("reactivate_at", profile.reactivateAt ?: JSONObject.NULL)
+            .put("deletion_requested_at", profile.deletionRequestedAt ?: JSONObject.NULL)
+            .put("phone_number", profile.phoneNumber)
         prefs.edit().putString(cacheKey("profile"), json.toString()).apply()
     }
 
@@ -238,12 +275,17 @@ class SpectreCloudRepository(context: Context) {
         .put("default_expiry_seconds", c.defaultExpirySeconds ?: JSONObject.NULL).put("peer_id", c.peerId ?: JSONObject.NULL)
         .put("peer_avatar_url", c.peerAvatarUrl).put("peer_show_activity", c.peerShowActivity)
         .put("peer_last_seen_at", c.peerLastSeenAt ?: JSONObject.NULL).put("last_message", c.lastMessage)
+        .put("is_pinned", c.isPinned).put("marked_unread", c.markedUnread).put("peer_unavailable", c.peerUnavailable)
 
     private fun messageJson(m: ChatMessage) = JSONObject()
         .put("id", m.id).put("conversation_id", m.conversationId).put("sender_id", m.senderId)
         .put("body", m.body).put("view_once", m.viewOnce).put("expires_at", m.expiresAt ?: JSONObject.NULL)
         .put("created_at", m.createdAt).put("reply_to_id", m.replyToId ?: JSONObject.NULL)
         .put("edited_at", m.editedAt ?: JSONObject.NULL)
+        .put("deleted_for_everyone", m.deletedForEveryone)
+        .put("scheduled_for", m.scheduledFor ?: JSONObject.NULL)
+        .put("ghost_consumed_by", JSONArray(m.ghostConsumedBy))
+        .put("local_file_path", m.localFilePath ?: JSONObject.NULL)
         .put("attachment", m.attachment?.let(::attachmentJson) ?: JSONObject.NULL)
 
     private fun attachmentJson(a: MessageAttachment) = JSONObject()
@@ -255,7 +297,12 @@ class SpectreCloudRepository(context: Context) {
         o.optString("id"), o.optString("username"), o.optString("display_name"),
         o.optString("about"), o.optString("avatar_url"), o.optBoolean("show_activity", true),
         o.optString("last_seen_at").takeIf { it.isNotBlank() }, o.optString("connection_state", "none"),
-        o.optBoolean("show_read_receipts", true)
+        o.optBoolean("show_read_receipts", true),
+        o.optString("account_status", "active"),
+        o.optString("dormant_at").takeIf { it.isNotBlank() },
+        o.optString("reactivate_at").takeIf { it.isNotBlank() },
+        o.optString("deletion_requested_at").takeIf { it.isNotBlank() },
+        o.optString("phone_number")
     )
 
     private fun conversationFromJson(o: JSONObject) = ConversationItem(
@@ -263,14 +310,21 @@ class SpectreCloudRepository(context: Context) {
         o.optBoolean("is_private_mode"), if (o.isNull("default_expiry_seconds")) null else o.optInt("default_expiry_seconds"),
         o.optString("peer_id").takeIf { it.isNotBlank() }, o.optString("peer_avatar_url"),
         o.optBoolean("peer_show_activity"), o.optString("peer_last_seen_at").takeIf { it.isNotBlank() },
-        o.optString("last_message")
+        o.optString("last_message"), o.optBoolean("is_pinned"), o.optBoolean("marked_unread"), o.optBoolean("peer_unavailable")
     )
 
     private fun messageFromJson(o: JSONObject) = ChatMessage(
         o.optString("id"), o.optString("conversation_id"), o.optString("sender_id"),
         o.optString("body"), o.optBoolean("view_once"), o.optString("expires_at").takeIf { it.isNotBlank() },
         o.optString("created_at"), o.optString("reply_to_id").takeIf { it.isNotBlank() },
-        o.optString("edited_at").takeIf { it.isNotBlank() }, o.optJSONObject("attachment")?.let(::attachmentFromJson)
+        o.optString("edited_at").takeIf { it.isNotBlank() }, o.optJSONObject("attachment")?.let(::attachmentFromJson),
+        o.optBoolean("deleted_for_everyone"),
+        o.optString("scheduled_for").takeIf { it.isNotBlank() },
+        buildList {
+            val arr = o.optJSONArray("ghost_consumed_by") ?: JSONArray()
+            for (i in 0 until arr.length()) add(arr.optString(i))
+        },
+        o.optString("local_file_path").takeIf { it.isNotBlank() }
     )
 
     private fun attachmentFromJson(o: JSONObject) = MessageAttachment(
@@ -287,7 +341,11 @@ class SpectreCloudRepository(context: Context) {
         o.optString("media_type", "text"), o.optString("media_url"),
         o.optString("author_display_name"), o.optString("author_avatar_url"),
         o.optInt("like_count"), o.optInt("view_count"), o.optBoolean("liked_by_me"), o.optBoolean("viewed_by_me"),
-        o.optBoolean("allow_download"), o.optBoolean("allow_reshare")
+        o.optBoolean("allow_download"), o.optBoolean("allow_reshare"),
+        o.optBoolean("allow_replies", true), o.optBoolean("allow_comments", true),
+        o.optString("comments_visibility", "public"),
+        o.optString("scheduled_for").takeIf { it.isNotBlank() },
+        o.optInt("comment_count")
     )
 
     suspend fun signUp(email: String, password: String, usernameRaw: String, displayName: String): Result<UserProfile> =
@@ -362,10 +420,11 @@ class SpectreCloudRepository(context: Context) {
 
     suspend fun fetchMyProfile(): Result<UserProfile> = withContext(Dispatchers.IO) {
         val uid = currentUserId ?: return@withContext Result.failure(Exception("Not signed in"))
-        val (code, text) = request("/rest/v1/profiles?id=eq.$uid&select=id,username,display_name,about,avatar_url,show_activity,last_seen_at,show_read_receipts")
+        request("/rest/v1/rpc/spectre_check_account_status", "POST", JSONObject())
+        val (code, text) = request("/rest/v1/profiles?id=eq.$uid&select=id,username,display_name,about,avatar_url,show_activity,last_seen_at,show_read_receipts,account_status,dormant_at,reactivate_at,deletion_requested_at,phone_number")
         if (code !in 200..299) return@withContext Result.failure(Exception("Failed to load profile"))
         val arr = JSONArray(text)
-        if (arr.length() == 0) return@withContext Result.failure(Exception("Your Spectre ID profile is not ready yet. Apply Supabase migration 004, then try again."))
+        if (arr.length() == 0) return@withContext Result.failure(Exception("Your Spectre ID profile is not ready yet."))
         val o = arr.getJSONObject(0)
         val profile = UserProfile(
                 id = o.optString("id"),
@@ -375,20 +434,64 @@ class SpectreCloudRepository(context: Context) {
                 avatarUrl = o.optString("avatar_url"),
                 showActivity = o.optBoolean("show_activity", true),
                 lastSeenAt = o.optString("last_seen_at").takeIf { it.isNotBlank() },
-                showReadReceipts = o.optBoolean("show_read_receipts", true)
+                showReadReceipts = o.optBoolean("show_read_receipts", true),
+                accountStatus = o.optString("account_status", "active"),
+                dormantAt = o.optString("dormant_at").takeIf { it.isNotBlank() },
+                reactivateAt = o.optString("reactivate_at").takeIf { it.isNotBlank() },
+                deletionRequestedAt = o.optString("deletion_requested_at").takeIf { it.isNotBlank() },
+                phoneNumber = o.optString("phone_number")
             )
         cacheProfile(profile)
         Result.success(profile)
     }
 
-    suspend fun updateAbout(displayName: String, about: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun updateAbout(displayName: String, about: String, phoneNumber: String = ""): Result<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUserId ?: return@withContext Result.failure(Exception("Not signed in"))
-        val body = JSONObject().put("display_name", displayName.trim()).put("about", about.trim())
+        val body = JSONObject()
+            .put("display_name", displayName.trim())
+            .put("about", about.trim())
+            .put("phone_number", phoneNumber.trim())
         val (code, text) = request("/rest/v1/profiles?id=eq.$uid", "PATCH", body)
         if (code in 200..299) {
-            cachedProfile()?.let { cacheProfile(it.copy(displayName = displayName.trim(), about = about.trim())) }
+            cachedProfile()?.let { cacheProfile(it.copy(displayName = displayName.trim(), about = about.trim(), phoneNumber = phoneNumber.trim())) }
             Result.success(Unit)
         } else Result.failure(Exception(parseError(text, "Update failed")))
+    }
+
+    suspend fun changeUsername(newUsername: String): Result<String> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_change_username", "POST", JSONObject().put("new_username", newUsername))
+        if (code in 200..299) {
+            val clean = text.trim().trim('"')
+            cachedProfile()?.let { cacheProfile(it.copy(username = clean)) }
+            Result.success(clean)
+        } else Result.failure(Exception(parseError(text, "Could not change username")))
+    }
+
+    suspend fun updateAuthEmail(newEmail: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/auth/v1/user", "PUT", JSONObject().put("email", newEmail.trim()))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not update email")))
+    }
+
+    suspend fun updateAuthPassword(newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (newPassword.length < 8) return@withContext Result.failure(IllegalArgumentException("Use a password with at least 8 characters."))
+        val (code, text) = request("/auth/v1/user", "PUT", JSONObject().put("password", newPassword))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not update password")))
+    }
+
+    suspend fun setAccountDormant(): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_set_account_dormant", "POST", JSONObject())
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not set account dormant")))
+    }
+
+    suspend fun requestAccountReactivation(): Result<String> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_request_account_reactivation", "POST", JSONObject())
+        if (code in 200..299) Result.success(text.trim().trim('"'))
+        else Result.failure(Exception(parseError(text, "Could not schedule reactivation")))
+    }
+
+    suspend fun requestAccountDeletion(reason: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_request_account_deletion", "POST", JSONObject().put("reason_text", reason.trim()))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not submit deletion request")))
     }
 
     suspend fun updatePresence(showActivity: Boolean? = null): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -506,7 +609,7 @@ class SpectreCloudRepository(context: Context) {
         val q = query.trim().removePrefix("@").lowercase(Locale.ROOT)
         if (q.isBlank()) return@withContext Result.success(emptyList())
         val (code, text) = request("/rest/v1/rpc/spectre_search_profiles", "POST", JSONObject().put("search_term", q))
-        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "People search is unavailable. Apply Supabase migration 004.")))
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "People search is currently unavailable.")))
         val arr = JSONArray(text)
         val out = (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
@@ -585,7 +688,7 @@ class SpectreCloudRepository(context: Context) {
         if (code !in 200..299) {
             val cached = cachedConversations()
             return@withContext if (cached.isNotEmpty()) Result.success(cached)
-            else Result.failure(Exception(parseError(text, "Could not load conversations. Apply Supabase migration 004.")))
+            else Result.failure(Exception(parseError(text, "Could not load conversations.")))
         }
         val arr = JSONArray(text)
         val list = (0 until arr.length()).map { i ->
@@ -600,11 +703,84 @@ class SpectreCloudRepository(context: Context) {
                 peerAvatarUrl = o.optString("peer_avatar_url"),
                 peerShowActivity = o.optBoolean("peer_show_activity"),
                 peerLastSeenAt = o.optString("peer_last_seen_at").takeIf { it.isNotBlank() },
-                lastMessage = o.optString("last_message")
+                lastMessage = o.optString("last_message"),
+                isPinned = o.optBoolean("is_pinned"),
+                markedUnread = o.optBoolean("marked_unread"),
+                peerUnavailable = o.optBoolean("peer_unavailable")
             )
         }
         saveList("conversations", list.map(::conversationJson))
         Result.success(list)
+    }
+
+    suspend fun togglePinConversation(convId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_toggle_pin_conversation", "POST", JSONObject().put("conv_id", convId))
+        if (code in 200..299) Result.success(text.trim().equals("true", true))
+        else Result.failure(Exception(parseError(text, "Could not update pin")))
+    }
+
+    suspend fun setConversationUnread(convId: String, unread: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_set_conversation_unread", "POST", JSONObject().put("conv_id", convId).put("is_unread", unread))
+        if (code in 200..299) Result.success(unread) else Result.failure(Exception(parseError(text, "Could not update unread state")))
+    }
+
+    suspend fun clearConversation(convId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_clear_conversation", "POST", JSONObject().put("conv_id", convId))
+        if (code in 200..299) {
+            saveList("messages_$convId", emptyList())
+            Result.success(Unit)
+        } else Result.failure(Exception(parseError(text, "Could not clear chat")))
+    }
+
+    suspend fun deleteConversationForMe(convId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_delete_conversation_for_me", "POST", JSONObject().put("conv_id", convId))
+        if (code in 200..299) {
+            saveList("messages_$convId", emptyList())
+            Result.success(Unit)
+        } else Result.failure(Exception(parseError(text, "Could not delete chat")))
+    }
+
+    suspend fun blockUser(targetUserId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_block_user", "POST", JSONObject().put("target_user_id", targetUserId))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not block user")))
+    }
+
+    suspend fun unblockUser(targetUserId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_unblock_user", "POST", JSONObject().put("target_user_id", targetUserId))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not unblock user")))
+    }
+
+    suspend fun fetchBlockedUsers(): Result<List<UserProfile>> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_list_blocked_users", "POST", JSONObject())
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "Could not load blocked users")))
+        val arr = JSONArray(text)
+        Result.success((0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            UserProfile(o.optString("id"), o.optString("username"), o.optString("display_name"), avatarUrl = o.optString("avatar_url"))
+        })
+    }
+
+    fun localMediaFile(messageId: String, fileName: String): File {
+        val safe = fileName.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "media" }
+        return File(File(appContext.filesDir, "media/$messageId"), safe)
+    }
+
+    fun saveLocalMedia(messageId: String, fileName: String, bytes: ByteArray): File {
+        val file = localMediaFile(messageId, fileName)
+        file.parentFile?.mkdirs()
+        file.writeBytes(bytes)
+        return file
+    }
+
+    fun clearLocalMediaCache(): Long {
+        val dir = File(appContext.filesDir, "media")
+        if (!dir.exists()) return 0L
+        var bytes = 0L
+        dir.walkBottomUp().forEach { f ->
+            if (f.isFile) bytes += f.length()
+            f.delete()
+        }
+        return bytes
     }
 
     suspend fun fetchMessages(conversationId: String): Result<List<ChatMessage>> = withContext(Dispatchers.IO) {
@@ -629,6 +805,11 @@ class SpectreCloudRepository(context: Context) {
                     signedUrl = if (available) createSignedUrl("spectre-chat", path).getOrDefault("") else ""
                 )
             }
+            val localFile = attachment?.let {
+                val f = localMediaFile(o.optString("id"), it.fileName)
+                if (f.exists() && f.length() > 0) f.absolutePath else null
+            }
+            val consumedArr = o.optJSONArray("ghost_consumed_by") ?: JSONArray()
             ChatMessage(
                 id = o.optString("id"),
                 conversationId = o.optString("conversation_id"),
@@ -639,14 +820,24 @@ class SpectreCloudRepository(context: Context) {
                 createdAt = o.optString("created_at"),
                 replyToId = o.optString("reply_to_id").takeIf { it.isNotBlank() },
                 editedAt = o.optString("edited_at").takeIf { it.isNotBlank() },
-                attachment = attachment
+                attachment = attachment,
+                deletedForEveryone = o.optBoolean("deleted_for_everyone", false),
+                scheduledFor = if (o.isNull("scheduled_for")) null else o.optString("scheduled_for").takeIf { it.isNotBlank() },
+                ghostConsumedBy = (0 until consumedArr.length()).map { consumedArr.optString(it) },
+                localFilePath = localFile
             )
         }
         saveList("messages_$conversationId", list.map(::messageJson))
         Result.success(list)
     }
 
-    suspend fun sendMessage(conversationId: String, textBody: String, expirySeconds: Int? = null, replyToId: String? = null): Result<Unit> =
+    suspend fun sendMessage(
+        conversationId: String,
+        textBody: String,
+        expirySeconds: Int? = null,
+        replyToId: String? = null,
+        scheduledForIso: String? = null
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             val uid = currentUserId ?: return@withContext Result.failure(Exception("Not signed in"))
             val body = JSONObject()
@@ -658,6 +849,9 @@ class SpectreCloudRepository(context: Context) {
             if (expirySeconds != null && expirySeconds > 0) {
                 body.put("expires_at", Instant.now().plusSeconds(expirySeconds.toLong()).toString())
             }
+            if (!scheduledForIso.isNullOrBlank()) {
+                body.put("scheduled_for", scheduledForIso)
+            }
             val (code, text) = request("/rest/v1/messages", "POST", body)
             if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Send failed")))
         }
@@ -668,7 +862,9 @@ class SpectreCloudRepository(context: Context) {
         mimeType: String,
         bytes: ByteArray,
         expirySeconds: Int? = null,
-        replyToId: String? = null
+        replyToId: String? = null,
+        ghostMode: Boolean = false,
+        scheduledForIso: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUserId ?: return@withContext Result.failure(Exception("Sign in to send a file."))
         if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) {
@@ -691,10 +887,15 @@ class SpectreCloudRepository(context: Context) {
         }
         val message = JSONObject()
             .put("id", messageId).put("conversation_id", conversationId).put("sender_id", uid)
-            .put("body", safeName).put("message_type", type)
+            .put("body", if (ghostMode) "Ghost Mode ${if (type == "voice") "voice note" else "photo"}" else safeName)
+            .put("message_type", type)
+            .put("view_once", ghostMode)
             .put("reply_to_id", replyToId ?: JSONObject.NULL)
         if (expirySeconds != null && expirySeconds > 0) {
             message.put("expires_at", Instant.now().plusSeconds(expirySeconds.toLong()).toString())
+        }
+        if (!scheduledForIso.isNullOrBlank()) {
+            message.put("scheduled_for", scheduledForIso)
         }
         val (messageCode, messageText) = request("/rest/v1/messages", "POST", message)
         if (messageCode !in 200..299) {
@@ -709,6 +910,39 @@ class SpectreCloudRepository(context: Context) {
             deleteStorageObject("spectre-chat", objectPath)
             return@withContext Result.failure(Exception(parseError(mediaText, "Attachment could not be added to the message")))
         }
+        if (!ghostMode) {
+            runCatching { saveLocalMedia(messageId, safeName, bytes) }
+        }
+        Result.success(Unit)
+    }
+
+    suspend fun deleteMessagesForMe(messageIds: List<String>): Result<Unit> = withContext(Dispatchers.IO) {
+        if (messageIds.isEmpty()) return@withContext Result.success(Unit)
+        val arr = JSONArray(messageIds)
+        val (code, text) = request("/rest/v1/rpc/spectre_delete_messages_for_me", "POST", JSONObject().put("message_ids", arr))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not delete messages")))
+    }
+
+    suspend fun deleteMessageForEveryone(message: ChatMessage): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_delete_message_for_everyone", "POST",
+            JSONObject().put("target_message_id", message.id)
+        )
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "Could not delete for everyone")))
+        val mediaPath = text.trim().trim('"')
+        if (mediaPath.isNotBlank()) deleteStorageObject("spectre-chat", mediaPath)
+        message.localFilePath?.let { runCatching { File(it).delete() } }
+        Result.success(Unit)
+    }
+
+    suspend fun finalizeGhostConsumption(message: ChatMessage): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_consume_ghost_message", "POST",
+            JSONObject().put("target_message_id", message.id)
+        )
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "Could not close Ghost Mode media")))
+        val mediaPath = text.trim().trim('"').ifBlank { message.attachment?.storagePath.orEmpty() }
+        if (mediaPath.isNotBlank()) deleteStorageObject("spectre-chat", mediaPath)
         Result.success(Unit)
     }
 
@@ -761,11 +995,12 @@ class SpectreCloudRepository(context: Context) {
     }
 
     suspend fun fetchMoments(): Result<List<MomentItem>> = withContext(Dispatchers.IO) {
+        request("/rest/v1/rpc/spectre_cleanup_expired", "POST", JSONObject())
         val (code, text) = request("/rest/v1/rpc/spectre_list_moments", "POST", JSONObject())
         if (code !in 200..299) {
             val cached = cachedMoments()
             return@withContext if (cached.isNotEmpty()) Result.success(cached)
-            else Result.failure(Exception(parseError(text, "Could not load Moments. Apply Supabase migration 004.")))
+            else Result.failure(Exception(parseError(text, "Could not load Moments.")))
         }
         val arr = JSONArray(text)
         val list = (0 until arr.length()).map { i ->
@@ -784,7 +1019,12 @@ class SpectreCloudRepository(context: Context) {
                 authorAvatarUrl = o.optString("author_avatar_url"),
                 likeCount = o.optInt("like_count"), viewCount = o.optInt("view_count"),
                 likedByMe = o.optBoolean("liked_by_me"), viewedByMe = o.optBoolean("viewed_by_me"),
-                allowDownload = o.optBoolean("allow_download"), allowReshare = o.optBoolean("allow_reshare")
+                allowDownload = o.optBoolean("allow_download"), allowReshare = o.optBoolean("allow_reshare"),
+                allowReplies = o.optBoolean("allow_replies", true),
+                allowComments = o.optBoolean("allow_comments", true),
+                commentsVisibility = o.optString("comments_visibility", "public"),
+                scheduledFor = if (o.isNull("scheduled_for")) null else o.optString("scheduled_for").takeIf { it.isNotBlank() },
+                commentCount = o.optInt("comment_count")
             )
         }
         saveList("moments", list.map {
@@ -794,6 +1034,9 @@ class SpectreCloudRepository(context: Context) {
                 .put("author_display_name", it.authorDisplayName).put("author_avatar_url", it.authorAvatarUrl)
                 .put("like_count", it.likeCount).put("view_count", it.viewCount).put("liked_by_me", it.likedByMe)
                 .put("viewed_by_me", it.viewedByMe).put("allow_download", it.allowDownload).put("allow_reshare", it.allowReshare)
+                .put("allow_replies", it.allowReplies).put("allow_comments", it.allowComments)
+                .put("comments_visibility", it.commentsVisibility).put("scheduled_for", it.scheduledFor ?: JSONObject.NULL)
+                .put("comment_count", it.commentCount)
         })
         Result.success(list)
     }
@@ -806,17 +1049,21 @@ class SpectreCloudRepository(context: Context) {
         )
         if (code !in 200..299) return Result.failure(Exception(parseError(text, "Could not open shared file")))
         val rawUrl = JSONObject(text).optString("signedURL")
-        if (rawUrl.isBlank()) return Result.failure(Exception("Supabase returned an empty Moment image link"))
+        if (rawUrl.isBlank()) return Result.failure(Exception("Cloud returned an empty Moment image link"))
         return Result.success(if (rawUrl.startsWith("http")) rawUrl else "$baseUrl/storage/v1/${rawUrl.trimStart('/')}")
     }
 
     suspend fun postMoment(
         contentText: String,
-        visibility: String = "everyone",
+        visibility: String = "friends",
         imageBytes: ByteArray? = null,
         imageMimeType: String? = null,
         allowDownload: Boolean = false,
-        allowReshare: Boolean = false
+        allowReshare: Boolean = false,
+        allowReplies: Boolean = true,
+        allowComments: Boolean = true,
+        commentsVisibility: String = "public",
+        scheduledForIso: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val uid = currentUserId ?: return@withContext Result.failure(Exception("Not signed in"))
         if (contentText.isBlank() && (imageBytes == null || imageBytes.isEmpty())) {
@@ -841,6 +1088,8 @@ class SpectreCloudRepository(context: Context) {
             }
             mediaType = "image"
         }
+        val startInstant = scheduledForIso?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: Instant.now()
+        val expiresAt = startInstant.plusSeconds(24 * 3600).toString()
         val body = JSONObject()
             .put("user_id", uid)
             .put("media_type", mediaType)
@@ -849,8 +1098,62 @@ class SpectreCloudRepository(context: Context) {
             .put("visibility", visibility)
             .put("allow_download", allowDownload)
             .put("allow_reshare", allowReshare)
+            .put("allow_replies", allowReplies)
+            .put("allow_comments", allowComments)
+            .put("comments_visibility", commentsVisibility)
+            .put("expires_at", expiresAt)
+        if (!scheduledForIso.isNullOrBlank()) {
+            body.put("scheduled_for", scheduledForIso)
+        }
         val (code, text) = request("/rest/v1/statuses", "POST", body)
         if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not post Moment")))
+    }
+
+    suspend fun fetchMomentComments(momentId: String): Result<List<MomentCommentItem>> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_list_moment_comments", "POST", JSONObject().put("moment_id", momentId))
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "Could not load comments")))
+        val arr = JSONArray(text)
+        Result.success((0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            MomentCommentItem(
+                id = o.optString("id"),
+                statusId = o.optString("status_id"),
+                authorId = o.optString("author_id"),
+                authorUsername = o.optString("author_username"),
+                authorDisplayName = o.optString("author_display_name"),
+                authorAvatarUrl = o.optString("author_avatar_url"),
+                body = o.optString("body"),
+                isHiddenFromPublic = o.optBoolean("is_hidden_from_public"),
+                likeCount = o.optInt("like_count"),
+                likedByMe = o.optBoolean("liked_by_me"),
+                createdAt = o.optString("created_at")
+            )
+        })
+    }
+
+    suspend fun addMomentComment(momentId: String, body: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request(
+            "/rest/v1/rpc/spectre_add_moment_comment", "POST",
+            JSONObject().put("moment_id", momentId).put("comment_body", body.trim())
+        )
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not post comment")))
+    }
+
+    suspend fun toggleCommentHidden(commentId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_toggle_comment_hidden", "POST", JSONObject().put("target_comment_id", commentId))
+        if (code in 200..299) Result.success(text.trim().equals("true", true))
+        else Result.failure(Exception(parseError(text, "Could not update comment visibility")))
+    }
+
+    suspend fun toggleCommentLike(commentId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_toggle_comment_like", "POST", JSONObject().put("target_comment_id", commentId))
+        if (code in 200..299) Result.success(text.trim().equals("true", true))
+        else Result.failure(Exception(parseError(text, "Could not update comment like")))
+    }
+
+    suspend fun deleteMomentComment(commentId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_delete_moment_comment", "POST", JSONObject().put("target_comment_id", commentId))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not delete comment")))
     }
 
     suspend fun toggleMomentLike(momentId: String): Result<Boolean> = withContext(Dispatchers.IO) {

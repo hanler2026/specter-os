@@ -58,7 +58,15 @@ desktop shell.
 - `../supabase/migrations/008_spectre_chat_realtime.sql` enables database
   events for chats, restricts typing broadcasts to conversation members, and
   adds message read cursors that respect each user's read-receipt preference.
-- Migrations 005–008 have been applied to the configured Supabase project.
+- `../supabase/migrations/009_spectre_social_full_suite.sql` adds Dormant
+  account mode (with 1-hour reactivation), account deletion request queue
+  (`account_deletion_requests` for the future Spectre Admin APK), optional phone
+  number, username change RPC, chat pin (max 3), mark unread, clear/delete chat,
+  block/unblock users, Ghost Mode view-once consumption, Delete for Me and
+  7-day Delete for Everyone, scheduled messages, scheduled Moments, Moment
+  inbox replies, and Moment comments (public/private, hide from public, like,
+  delete).
+- Migrations 005–009 have been applied to the configured Supabase project.
 - The account and social tables are in the Supabase project. Do not put a
   Supabase management token or database password in this repository or in an
   Android build. The Android client uses only the project's public anon key.

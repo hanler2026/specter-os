@@ -7,14 +7,17 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.spectreos.social.data.AppUpdateInfo
 import com.spectreos.social.data.ChatMessage
 import com.spectreos.social.data.ConversationItem
+import com.spectreos.social.data.MomentCommentItem
 import com.spectreos.social.data.MomentItem
 import com.spectreos.social.data.MomentEngagementItem
 import com.spectreos.social.data.MessageAttachment
 import com.spectreos.social.data.PresenceInfo
 import com.spectreos.social.data.SpectreCloudRepository
 import com.spectreos.social.data.SpectreRealtimeChat
+import com.spectreos.social.data.SpectreUpdater
 import com.spectreos.social.data.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +27,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.Instant
+
+data class ActiveGhostMedia(
+    val message: ChatMessage,
+    val tempFile: File,
+    val mimeType: String
+)
 
 data class SocialUiState(
     val signedIn: Boolean = false,
@@ -38,20 +47,29 @@ data class SocialUiState(
     val searchResults: List<UserProfile> = emptyList(),
     val connections: List<UserProfile> = emptyList(),
     val connectionRequests: List<UserProfile> = emptyList(),
+    val blockedUsers: List<UserProfile> = emptyList(),
     val disappearingSeconds: Int? = null,
     val presenceVisible: Boolean = true,
     val readReceiptsVisible: Boolean = true,
     val momentEngagementId: String? = null,
     val momentEngagement: List<MomentEngagementItem> = emptyList(),
     val loadingMomentEngagement: Boolean = false,
+    val momentCommentsTarget: MomentItem? = null,
+    val momentComments: List<MomentCommentItem> = emptyList(),
+    val loadingMomentComments: Boolean = false,
     val peerPresence: PresenceInfo? = null,
     val peerTyping: Boolean = false,
     val peerLastReadAt: String? = null,
-    val downloadingMessageId: String? = null
+    val downloadingMessageId: String? = null,
+    val activeGhostMedia: ActiveGhostMedia? = null,
+    val updateInfo: AppUpdateInfo? = null,
+    val checkingUpdate: Boolean = false,
+    val updateDownloadProgress: Int? = null
 )
 
 class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = SpectreCloudRepository(app.applicationContext)
+    private val updater = SpectreUpdater(app.applicationContext)
     private val _state = MutableStateFlow(
         SocialUiState(
             signedIn = repo.isSignedIn(),
@@ -225,6 +243,9 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openConversation(conv: ConversationItem) {
+        if (conv.markedUnread) {
+            viewModelScope.launch { repo.setConversationUnread(conv.id, false) }
+        }
         _state.value = _state.value.copy(
             activeConversation = conv,
             disappearingSeconds = conv.defaultExpirySeconds,
@@ -304,29 +325,93 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTyping(isTyping: Boolean) { realtimeSubscription?.sendTyping(isTyping) }
 
-    fun sendMessage(text: String, replyToId: String? = null) {
+    fun sendMessage(text: String, replyToId: String? = null, scheduledForIso: String? = null) {
         val conv = _state.value.activeConversation ?: return
         if (text.isBlank()) return
         realtimeSubscription?.sendTyping(false)
         viewModelScope.launch {
             _state.value = _state.value.copy(sendingMessage = true, statusMessage = "")
-            val result = repo.sendMessage(conv.id, text, _state.value.disappearingSeconds, replyToId)
+            val result = repo.sendMessage(conv.id, text, _state.value.disappearingSeconds, replyToId, scheduledForIso)
             _state.value = _state.value.copy(
                 sendingMessage = false,
-                statusMessage = result.exceptionOrNull()?.message ?: ""
+                statusMessage = result.exceptionOrNull()?.message ?: if (scheduledForIso != null) "Message scheduled." else ""
             )
             if (result.isSuccess) refreshMessages(conv.id)
         }
     }
 
-    fun sendAttachment(fileName: String, mimeType: String, bytes: ByteArray, replyToId: String? = null) {
+    fun sendAttachment(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        replyToId: String? = null,
+        ghostMode: Boolean = false,
+        scheduledForIso: String? = null
+    ) {
         val conv = _state.value.activeConversation ?: return
         realtimeSubscription?.sendTyping(false)
         viewModelScope.launch {
             _state.value = _state.value.copy(sendingMessage = true, statusMessage = "")
-            val result = repo.sendAttachment(conv.id, fileName, mimeType, bytes, _state.value.disappearingSeconds, replyToId)
-            _state.value = _state.value.copy(sendingMessage = false, statusMessage = result.exceptionOrNull()?.message ?: "")
+            val result = repo.sendAttachment(conv.id, fileName, mimeType, bytes, _state.value.disappearingSeconds, replyToId, ghostMode, scheduledForIso)
+            _state.value = _state.value.copy(
+                sendingMessage = false,
+                statusMessage = result.exceptionOrNull()?.message ?: if (ghostMode) "Ghost Mode media sent." else ""
+            )
             if (result.isSuccess) refreshMessages(conv.id)
+        }
+    }
+
+    fun deleteMessagesForMe(messageIds: List<String>) {
+        val convId = _state.value.activeConversation?.id ?: return
+        if (messageIds.isEmpty()) return
+        viewModelScope.launch {
+            val result = repo.deleteMessagesForMe(messageIds)
+            _state.value = _state.value.copy(statusMessage = result.exceptionOrNull()?.message ?: "Deleted for you.")
+            if (result.isSuccess) refreshMessages(convId)
+        }
+    }
+
+    fun deleteMessageForEveryone(message: ChatMessage) {
+        val convId = _state.value.activeConversation?.id ?: return
+        viewModelScope.launch {
+            val result = repo.deleteMessageForEveryone(message)
+            _state.value = _state.value.copy(statusMessage = result.exceptionOrNull()?.message ?: "Deleted for everyone.")
+            if (result.isSuccess) refreshMessages(convId)
+        }
+    }
+
+    fun openGhostMedia(message: ChatMessage) {
+        if (message.attachment == null || _state.value.downloadingMessageId != null) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(downloadingMessageId = message.id, statusMessage = "Opening Ghost Mode media...")
+            val downloaded = repo.downloadAttachment(message)
+            if (downloaded.isFailure) {
+                _state.value = _state.value.copy(
+                    downloadingMessageId = null,
+                    statusMessage = downloaded.exceptionOrNull()?.message ?: "Ghost Mode media is no longer available."
+                )
+                return@launch
+            }
+            val file = downloaded.getOrThrow()
+            val tempDir = File(getApplication<Application>().cacheDir, "ghost").apply { mkdirs() }
+            val tempFile = File(tempDir, "ghost_${message.id}_${System.currentTimeMillis()}.${file.fileName.substringAfterLast('.', "bin")}")
+            tempFile.writeBytes(file.bytes)
+            _state.value = _state.value.copy(
+                downloadingMessageId = null,
+                statusMessage = "",
+                activeGhostMedia = ActiveGhostMedia(message, tempFile, file.mimeType)
+            )
+        }
+    }
+
+    fun closeGhostMedia() {
+        val active = _state.value.activeGhostMedia ?: return
+        _state.value = _state.value.copy(activeGhostMedia = null)
+        runCatching { active.tempFile.delete() }
+        viewModelScope.launch {
+            repo.finalizeGhostConsumption(active.message)
+            refreshMessages(active.message.conversationId)
+            _state.value = _state.value.copy(statusMessage = "Ghost Mode media expired and removed from cloud.")
         }
     }
 
@@ -340,26 +425,111 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun downloadAttachment(message: ChatMessage) {
+    fun downloadAttachment(message: ChatMessage, exportToDownloads: Boolean = false) {
         if (message.attachment == null || _state.value.downloadingMessageId != null) return
         viewModelScope.launch {
-            _state.value = _state.value.copy(downloadingMessageId = message.id, statusMessage = "Downloading to this phone…")
+            if (exportToDownloads && !message.localFilePath.isNullOrBlank()) {
+                val existing = File(message.localFilePath)
+                if (existing.exists()) {
+                    val saved = runCatching {
+                        saveDownload(com.spectreos.social.data.DownloadedAttachment(existing.readBytes(), message.attachment.mimeType, message.attachment.fileName))
+                    }
+                    _state.value = _state.value.copy(
+                        statusMessage = saved.fold({ "Saved to Downloads." }, { it.message ?: "Could not save to Downloads." })
+                    )
+                    return@launch
+                }
+            }
+            _state.value = _state.value.copy(downloadingMessageId = message.id, statusMessage = "Downloading to this phone...")
             val downloaded = repo.downloadAttachment(message)
             if (downloaded.isFailure) {
                 _state.value = _state.value.copy(downloadingMessageId = null, statusMessage = downloaded.exceptionOrNull()?.message ?: "Download failed")
                 return@launch
             }
-            val savedPath = runCatching { saveDownload(downloaded.getOrThrow()) }.getOrElse {
-                _state.value = _state.value.copy(downloadingMessageId = null, statusMessage = it.message ?: "Could not save file to this phone")
+            val fileData = downloaded.getOrThrow()
+            runCatching { repo.saveLocalMedia(message.id, fileData.fileName, fileData.bytes) }.onFailure {
+                _state.value = _state.value.copy(downloadingMessageId = null, statusMessage = it.message ?: "Could not save file locally")
                 return@launch
+            }
+            if (exportToDownloads) {
+                runCatching { saveDownload(fileData) }
             }
             val acknowledged = repo.acknowledgeDownloaded(message)
             val refreshed = repo.fetchMessages(message.conversationId).getOrNull()
             _state.value = _state.value.copy(
                 downloadingMessageId = null,
                 messages = refreshed ?: _state.value.messages,
-                statusMessage = if (acknowledged.isSuccess) "Saved to Downloads: $savedPath. Temporary cloud copy removed." else "Saved to this phone. Temporary cloud cleanup will retry."
+                statusMessage = if (acknowledged.isSuccess) {
+                    if (exportToDownloads) "Saved to Downloads and phone storage. Cloud copy deleted."
+                    else "Downloaded to phone. Cloud copy deleted."
+                } else "Downloaded to phone. Cloud cleanup will retry."
             )
+        }
+    }
+
+    fun togglePinConversation(conv: ConversationItem) {
+        viewModelScope.launch {
+            val res = repo.togglePinConversation(conv.id)
+            _state.value = _state.value.copy(
+                statusMessage = res.exceptionOrNull()?.message ?: if (res.getOrDefault(false)) "Conversation pinned." else "Conversation unpinned."
+            )
+            if (res.isSuccess) refreshAll()
+        }
+    }
+
+    fun setConversationUnread(conv: ConversationItem, unread: Boolean) {
+        viewModelScope.launch {
+            val res = repo.setConversationUnread(conv.id, unread)
+            if (res.isSuccess) refreshAll()
+            else _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not update chat")
+        }
+    }
+
+    fun clearConversation(conv: ConversationItem) {
+        viewModelScope.launch {
+            val res = repo.clearConversation(conv.id)
+            _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Chat cleared.")
+            if (res.isSuccess) {
+                if (_state.value.activeConversation?.id == conv.id) refreshMessages(conv.id)
+                refreshAll()
+            }
+        }
+    }
+
+    fun deleteConversation(conv: ConversationItem) {
+        viewModelScope.launch {
+            val res = repo.deleteConversationForMe(conv.id)
+            _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Chat deleted.")
+            if (res.isSuccess) {
+                if (_state.value.activeConversation?.id == conv.id) closeConversation()
+                refreshAll()
+            }
+        }
+    }
+
+    fun blockUser(userId: String) {
+        viewModelScope.launch {
+            val res = repo.blockUser(userId)
+            _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "User blocked.")
+            if (res.isSuccess) {
+                if (_state.value.activeConversation?.peerId == userId) closeConversation()
+                refreshAll()
+                loadBlockedUsers()
+            }
+        }
+    }
+
+    fun unblockUser(userId: String) {
+        viewModelScope.launch {
+            val res = repo.unblockUser(userId)
+            _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "User unblocked.")
+            if (res.isSuccess) loadBlockedUsers()
+        }
+    }
+
+    fun loadBlockedUsers() {
+        viewModelScope.launch {
+            repo.fetchBlockedUsers().onSuccess { _state.value = _state.value.copy(blockedUsers = it) }
         }
     }
 
@@ -386,16 +556,109 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         return output.absolutePath
     }
 
-    fun postMoment(text: String, visibility: String, imageBytes: ByteArray?, mimeType: String?, allowDownload: Boolean, allowReshare: Boolean) {
+    fun postMoment(
+        text: String,
+        visibility: String,
+        imageBytes: ByteArray?,
+        mimeType: String?,
+        allowDownload: Boolean,
+        allowReshare: Boolean,
+        allowReplies: Boolean = true,
+        allowComments: Boolean = true,
+        commentsVisibility: String = "public",
+        scheduledForIso: String? = null
+    ) {
         if (text.isBlank() && (imageBytes == null || imageBytes.isEmpty())) return
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true, statusMessage = "")
-            val res = repo.postMoment(text, visibility, imageBytes, mimeType, allowDownload, allowReshare)
+            val res = repo.postMoment(text, visibility, imageBytes, mimeType, allowDownload, allowReshare, allowReplies, allowComments, commentsVisibility, scheduledForIso)
             res.onSuccess {
-                _state.value = _state.value.copy(loading = false, statusMessage = "Moment published. It expires after 24 hours.")
+                _state.value = _state.value.copy(
+                    loading = false,
+                    statusMessage = if (scheduledForIso != null) "Moment scheduled." else "Moment published. It expires after 24 hours."
+                )
                 refreshAll()
             }.onFailure { err ->
                 _state.value = _state.value.copy(loading = false, statusMessage = err.message ?: "Failed to publish Moment")
+            }
+        }
+    }
+
+    fun replyToMoment(moment: MomentItem, replyText: String) {
+        if (replyText.isBlank()) return
+        viewModelScope.launch {
+            val author = UserProfile(moment.userId, moment.authorUsername, moment.authorDisplayName, avatarUrl = moment.authorAvatarUrl)
+            val chatRes = repo.startDirectChat(author, false)
+            chatRes.onSuccess { conv ->
+                val snippet = moment.contentText.take(60).ifBlank { "Photo Moment" }
+                val sendRes = repo.sendMessage(conv.id, "Reply to Moment (\"$snippet\"): ${replyText.trim()}")
+                _state.value = _state.value.copy(
+                    statusMessage = sendRes.exceptionOrNull()?.message ?: "Reply sent to @${moment.authorUsername}'s inbox."
+                )
+                refreshAll()
+            }.onFailure {
+                _state.value = _state.value.copy(statusMessage = it.message ?: "Could not send Moment reply.")
+            }
+        }
+    }
+
+    fun openMomentComments(moment: MomentItem) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(momentCommentsTarget = moment, momentComments = emptyList(), loadingMomentComments = true)
+            val res = repo.fetchMomentComments(moment.id)
+            _state.value = _state.value.copy(
+                loadingMomentComments = false,
+                momentComments = res.getOrDefault(emptyList()),
+                statusMessage = res.exceptionOrNull()?.message ?: _state.value.statusMessage
+            )
+        }
+    }
+
+    fun closeMomentComments() {
+        _state.value = _state.value.copy(momentCommentsTarget = null, momentComments = emptyList(), loadingMomentComments = false)
+    }
+
+    fun addMomentComment(momentId: String, body: String) {
+        if (body.isBlank()) return
+        viewModelScope.launch {
+            val res = repo.addMomentComment(momentId, body)
+            if (res.isSuccess) {
+                repo.fetchMomentComments(momentId).onSuccess { _state.value = _state.value.copy(momentComments = it) }
+                refreshMoments()
+            } else {
+                _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not post comment")
+            }
+        }
+    }
+
+    fun toggleCommentHidden(comment: MomentCommentItem) {
+        viewModelScope.launch {
+            val res = repo.toggleCommentHidden(comment.id)
+            if (res.isSuccess) {
+                repo.fetchMomentComments(comment.statusId).onSuccess { _state.value = _state.value.copy(momentComments = it) }
+            } else {
+                _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not update comment")
+            }
+        }
+    }
+
+    fun toggleCommentLike(comment: MomentCommentItem) {
+        viewModelScope.launch {
+            val res = repo.toggleCommentLike(comment.id)
+            if (res.isSuccess) {
+                repo.fetchMomentComments(comment.statusId).onSuccess { _state.value = _state.value.copy(momentComments = it) }
+            }
+        }
+    }
+
+    fun deleteMomentComment(comment: MomentCommentItem) {
+        viewModelScope.launch {
+            val res = repo.deleteMomentComment(comment.id)
+            if (res.isSuccess) {
+                repo.fetchMomentComments(comment.statusId).onSuccess { _state.value = _state.value.copy(momentComments = it) }
+                refreshMoments()
+            } else {
+                _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not delete comment")
             }
         }
     }
@@ -484,14 +747,133 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateProfile(displayName: String, about: String) {
+    fun updateProfile(displayName: String, about: String, phoneNumber: String = "") {
         viewModelScope.launch {
-            val res = repo.updateAbout(displayName, about)
+            val res = repo.updateAbout(displayName, about, phoneNumber)
             res.onSuccess {
                 _state.value = _state.value.copy(statusMessage = "Profile updated.")
                 refreshAll()
             }.onFailure { err ->
                 _state.value = _state.value.copy(statusMessage = err.message ?: "Update failed")
+            }
+        }
+    }
+
+    fun changeUsername(newUsername: String) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, statusMessage = "")
+            val res = repo.changeUsername(newUsername)
+            _state.value = _state.value.copy(
+                loading = false,
+                statusMessage = res.fold({ "Username updated to @$it." }, { it.message ?: "Could not change username." })
+            )
+            if (res.isSuccess) refreshAll()
+        }
+    }
+
+    fun updateEmail(newEmail: String) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, statusMessage = "")
+            val res = repo.updateAuthEmail(newEmail)
+            _state.value = _state.value.copy(
+                loading = false,
+                statusMessage = res.fold({ "Confirmation sent to update your email." }, { it.message ?: "Could not update email." })
+            )
+        }
+    }
+
+    fun updatePassword(newPassword: String) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, statusMessage = "")
+            val res = repo.updateAuthPassword(newPassword)
+            _state.value = _state.value.copy(
+                loading = false,
+                statusMessage = res.fold({ "Password updated." }, { it.message ?: "Could not update password." })
+            )
+        }
+    }
+
+    fun setAccountDormant() {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, statusMessage = "")
+            val res = repo.setAccountDormant()
+            if (res.isSuccess) {
+                refreshAll()
+                _state.value = _state.value.copy(loading = false, statusMessage = "Your account is now dormant.")
+            } else {
+                _state.value = _state.value.copy(loading = false, statusMessage = res.exceptionOrNull()?.message ?: "Could not set account dormant.")
+            }
+        }
+    }
+
+    fun requestAccountReactivation() {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, statusMessage = "")
+            val res = repo.requestAccountReactivation()
+            if (res.isSuccess) {
+                refreshAll()
+                _state.value = _state.value.copy(
+                    loading = false,
+                    statusMessage = "Account reactivation scheduled. Your account will be active within 1 hour."
+                )
+            } else {
+                _state.value = _state.value.copy(loading = false, statusMessage = res.exceptionOrNull()?.message ?: "Could not schedule reactivation.")
+            }
+        }
+    }
+
+    fun requestAccountDeletion(reason: String) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, statusMessage = "")
+            val res = repo.requestAccountDeletion(reason)
+            if (res.isSuccess) {
+                signOut()
+                _state.value = _state.value.copy(statusMessage = "Account deletion requested. Your account is now hidden and queued for removal.")
+            } else {
+                _state.value = _state.value.copy(loading = false, statusMessage = res.exceptionOrNull()?.message ?: "Could not request deletion.")
+            }
+        }
+    }
+
+    fun clearLocalMediaCache() {
+        val freed = repo.clearLocalMediaCache()
+        val kb = (freed / 1024).coerceAtLeast(0)
+        _state.value = _state.value.copy(statusMessage = "Cleared $kb KB of cached media from this device.")
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(checkingUpdate = true, statusMessage = "")
+            val res = updater.checkForUpdates()
+            _state.value = _state.value.copy(
+                checkingUpdate = false,
+                updateInfo = res.getOrNull(),
+                statusMessage = res.exceptionOrNull()?.message ?: if (res.getOrNull()?.hasUpdate == false) "You are on the latest version (${res.getOrNull()?.currentVersion})." else ""
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _state.value = _state.value.copy(updateInfo = null, updateDownloadProgress = null)
+    }
+
+    fun downloadAndInstallUpdate() {
+        val url = _state.value.updateInfo?.apkDownloadUrl ?: return
+        if (!updater.canInstallPackages()) {
+            updater.openInstallPermissionSettings()
+            _state.value = _state.value.copy(statusMessage = "Allow Spectre Social to install updates, then tap Update again.")
+            return
+        }
+        viewModelScope.launch {
+            _state.value = _state.value.copy(updateDownloadProgress = 1, statusMessage = "Downloading Spectre Social update...")
+            val res = updater.downloadUpdateApk(url) { pct ->
+                _state.value = _state.value.copy(updateDownloadProgress = pct)
+            }
+            res.onSuccess { file ->
+                _state.value = _state.value.copy(updateDownloadProgress = null, statusMessage = "Update ready. Confirm installation.")
+                updater.installApk(file)
+            }.onFailure { err ->
+                _state.value = _state.value.copy(updateDownloadProgress = null, statusMessage = err.message ?: "Update download failed.")
             }
         }
     }
