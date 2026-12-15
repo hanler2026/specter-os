@@ -82,6 +82,7 @@ check(
 const isoWorkflow = read(".github/workflows/build-iso.yml");
 const mobileWorkflow = read(".github/workflows/build-mobile.yml");
 check(isoWorkflow.includes("python scripts/check-debian-packages.py") && fs.existsSync(path.join(root, "scripts/check-debian-packages.py")), "ISO workflow validates Debian package names before the slow image build");
+check(isoWorkflow.includes('sudo chown -R "$(id -u):$(id -g)" dist'), "GitHub runner can write build metadata after the root container emits the ISO");
 check(!isoWorkflow.includes("specter-mobile/android"), "ISO workflow is independent from Android packaging");
 check(mobileWorkflow.includes("android-actions/setup-android@v4"), "Android project has a separate SDK-backed workflow");
 
