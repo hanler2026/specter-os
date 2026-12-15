@@ -1,4 +1,4 @@
-name: Build Spectre Admin Android APK
+name: Build Spectre Admin Android APK (Private Release)
 
 on:
   workflow_dispatch:
@@ -7,9 +7,6 @@ on:
     paths:
       - "spectre-admin/**"
       - ".github/workflows/build-spectre-admin.yml"
-
-permissions:
-  contents: write
 
 jobs:
   build-admin-apk:
@@ -56,19 +53,30 @@ jobs:
           path: spectre-admin/app/build/outputs/apk/release/*.apk
           retention-days: 14
 
-      - name: Publish Signed Admin APK to GitHub Releases
+      - name: Publish Privately to Admin-Only Spectre Cloud Storage
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' spectre-admin/app/build.gradle.kts)
-          TAG="admin-v$VER"
-          APK_PATH=$(ls spectre-admin/app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK_PATH" "$RUNNER_TEMP/spectre-admin-${TAG}.apk"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RUNNER_TEMP/spectre-admin-${TAG}.apk" --clobber
-          else
-            gh release create "$TAG" "$RUNNER_TEMP/spectre-admin-${TAG}.apk" \
-              --prerelease \
-              --title "Spectre Admin ${TAG}" \
-              --notes "Signed Spectre Admin Command Center APK (v${VER})."
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Skipping private bucket upload (SUPABASE_SERVICE_ROLE_KEY not configured)."
+            exit 0
           fi
+          VER_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' spectre-admin/app/build.gradle.kts)
+          VER_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' spectre-admin/app/build.gradle.kts)
+          APK_PATH=$(ls spectre-admin/app/build/outputs/apk/release/*.apk | head -n 1)
+          OBJ_PATH="releases/spectre-admin-v${VER_NAME}.apk"
+          BASE="https://lvfgxjgzcrezybzsdnen.supabase.co"
+
+          curl -fsSL -X POST "${BASE}/storage/v1/object/spectre-admin-releases/${OBJ_PATH}" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            -H "x-upsert: true" \
+            --data-binary "@${APK_PATH}"
+
+          curl -fsSL -X POST "${BASE}/rest/v1/admin_app_releases?on_conflict=version_name" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: resolution=merge-duplicates" \
+            -d "{\"version_name\":\"${VER_NAME}\",\"version_code\":${VER_CODE},\"storage_path\":\"${OBJ_PATH}\",\"release_notes\":\"Signed private Spectre Admin v${VER_NAME} release.\"}"

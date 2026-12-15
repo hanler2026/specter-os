@@ -41,7 +41,10 @@ import coil.compose.AsyncImage
 import com.spectreos.social.BuildConfig
 import com.spectreos.social.R
 import com.spectreos.social.data.ConversationItem
+import com.spectreos.social.data.MomentEngagementItem
+import com.spectreos.social.data.MomentItem
 import com.spectreos.social.data.NotificationItem
+import com.spectreos.social.data.SupportMessageItem
 import com.spectreos.social.ui.theme.*
 import java.time.Instant
 import java.util.Locale
@@ -198,6 +201,7 @@ fun SettingsHubScreen(
     onSetChatLockPin: (String) -> Unit,
     onClearCache: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onOpenSupportChat: () -> Unit,
     onSubmitFeedback: (String) -> Unit,
     onSetDormant: () -> Unit,
     onRequestDeletion: (String) -> Unit,
@@ -317,19 +321,27 @@ fun SettingsHubScreen(
                     }
                     "Help and feedback" -> {
                         var fb by remember { mutableStateOf("") }
-                        Text("Send feedback or report a bug", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text("Spectre Support", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text("Chat directly with the Spectre Admin & Support team.", color = TextMuted, fontSize = 12.sp)
+                        Button(
+                            onClick = onOpenSupportChat,
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
+                        ) { Text("Open Spectre Support Chat", fontWeight = FontWeight.SemiBold) }
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        Text("Quick bug report", color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         OutlinedTextField(
                             value = fb, onValueChange = { fb = it.take(500) },
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text("Describe an issue or suggestion...", color = TextMuted) },
                             minLines = 3
                         )
-                        Button(
+                        OutlinedButton(
                             onClick = { onSubmitFeedback(fb); fb = "" },
                             enabled = fb.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
-                        ) { Text("Send to Spectre team", fontWeight = FontWeight.SemiBold) }
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Send bug report", color = SoftGold) }
                         Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f))) {
                             Text("Sign out", color = DangerRed)
@@ -477,7 +489,10 @@ private fun ChatsSettingsPage(state: SocialUiState, onUnarchive: (ConversationIt
 @Composable
 fun NotificationsScreen(
     notifications: List<NotificationItem>,
-    onBack: () -> Unit
+    availableUpdateVersion: String?,
+    onBack: () -> Unit,
+    onTapUpdateBanner: () -> Unit,
+    onTapNotification: (NotificationItem) -> Unit
 ) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A130A), Color(0xFF0C0D12), MatteBlack)))) {
@@ -488,20 +503,42 @@ fun NotificationsScreen(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
             Text("Notifications", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (notifications.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.NotificationsNone, null, tint = MetallicGold, modifier = Modifier.size(38.dp))
-                    Text("No notifications yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                    Text("Connection requests, Moment likes, and comments appear here.", color = TextMuted, fontSize = 12.sp)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!availableUpdateVersion.isNullOrBlank()) {
+                item(key = "update_banner") {
+                    Surface(
+                        Modifier.fillMaxWidth().clickable(onClick = onTapUpdateBanner),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MetallicGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.45f))
+                    ) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.SystemUpdate, null, tint = MetallicGold)
+                            Column(Modifier.weight(1f)) {
+                                Text("Spectre Social v$availableUpdateVersion available", color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("Tap to download and install the latest update.", color = TextPrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
             }
-        } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (notifications.isEmpty()) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(top = 60.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.NotificationsNone, null, tint = MetallicGold, modifier = Modifier.size(38.dp))
+                            Text("No notifications yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Text("Connection requests, Moment likes, comments, and updates appear here.", color = TextMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+            } else {
                 items(notifications, key = { it.id }) { item ->
                     Surface(
-                        Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF12141A), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.07f))
+                        Modifier.fillMaxWidth().clickable { onTapNotification(item) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xCC14161D),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
                     ) {
                         Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                             ProfileAvatarCircle(item.actorAvatarUrl, item.actorUsername, 42.dp)
@@ -510,10 +547,140 @@ fun NotificationsScreen(
                                 Text(item.body, color = TextMuted, fontSize = 12.sp, maxLines = 2)
                                 Text(relativeTimeLabel(item.createdAt), color = SoftGold, fontSize = 10.sp)
                             }
+                            Icon(Icons.Default.ChevronRight, null, tint = TextMuted, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun MomentActivityScreen(
+    moment: MomentItem,
+    engagement: List<MomentEngagementItem>,
+    loading: Boolean,
+    onBack: () -> Unit,
+    onOpenComments: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val likers = remember(engagement) { engagement.filter { it.liked } }
+    val viewers = remember(engagement) { engagement.filter { it.viewed } }
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A130A), Color(0xFF0C0D12), MatteBlack)))) {
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
+            Text("Moment Activity", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (moment.allowComments) {
+                TextButton(onClick = onOpenComments) { Text("Comments (${moment.commentCount})", color = SoftGold, fontSize = 12.sp) }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Surface(
+                    Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                    color = Color(0xCC14161D), border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.2f))
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (moment.mediaType == "image" && moment.mediaUrl.isNotBlank()) {
+                            AsyncImage(moment.mediaUrl, "Moment photo", Modifier.fillMaxWidth().heightIn(max = 210.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                        }
+                        if (moment.contentText.isNotBlank()) Text(moment.contentText, color = TextPrimary, fontSize = 14.sp)
+                        Text("${moment.likeCount} likes · ${moment.viewCount} views · ${moment.commentCount} comments", color = SoftGold, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (loading) {
+                item { Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = MetallicGold) } }
+            } else {
+                item { Text("LIKED BY (${likers.size})", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold) }
+                if (likers.isEmpty()) item { Text("No likes yet.", color = TextMuted, fontSize = 12.sp) }
+                else items(likers, key = { "like-${it.userId}" }) { p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ProfileAvatarCircle(p.avatarUrl, p.displayName.ifBlank { p.username }, 40.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(p.displayName.ifBlank { p.username }, color = TextPrimary, fontWeight = FontWeight.Medium)
+                            Text("@${p.username}", color = SoftGold, fontSize = 11.sp)
+                        }
+                        Icon(Icons.Default.Favorite, null, tint = DangerRed, modifier = Modifier.size(18.dp))
+                    }
+                }
+                item { Spacer(Modifier.height(6.dp)); Text("VIEWED BY (${viewers.size})", color = MetallicGold, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold) }
+                if (viewers.isEmpty()) item { Text("No visible views yet.", color = TextMuted, fontSize = 12.sp) }
+                else items(viewers, key = { "view-${it.userId}" }) { p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ProfileAvatarCircle(p.avatarUrl, p.displayName.ifBlank { p.username }, 40.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(p.displayName.ifBlank { p.username }, color = TextPrimary, fontWeight = FontWeight.Medium)
+                            Text("@${p.username}", color = TextMuted, fontSize = 11.sp)
+                        }
+                        Text(if (p.liked) "Viewed & Liked" else "Viewed", color = if (p.liked) MetallicGold else TextMuted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SupportChatScreen(
+    messages: List<SupportMessageItem>,
+    onBack: () -> Unit,
+    onSend: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    var draft by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A130A), Color(0xFF0C0D12), MatteBlack))).imePadding()) {
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
+            Column {
+                Text("Spectre Support", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("Direct line to the Spectre Admin team", color = SoftGold, fontSize = 11.sp)
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (messages.isEmpty()) {
+                item {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color(0xCC14161D)) {
+                        Text("Need help or want to report an issue? Write a message below and a Spectre Admin will reply directly here.", Modifier.padding(16.dp), color = TextMuted, fontSize = 13.sp)
+                    }
+                }
+            }
+            items(messages, key = { it.id }) { m ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.Start else Arrangement.End) {
+                    Surface(
+                        color = if (m.fromAdmin) Color(0xCC191D26) else MetallicGold.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, if (m.fromAdmin) Color.White.copy(alpha = 0.1f) else MetallicGold.copy(alpha = 0.35f)),
+                        modifier = Modifier.widthIn(max = 300.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(if (m.fromAdmin) "Spectre Support" else "You", color = SoftGold, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Text(m.body, color = TextPrimary, fontSize = 13.sp)
+                            Text(relativeTimeLabel(m.createdAt), color = TextMuted, fontSize = 9.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it.take(1500) },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Write to Spectre Support...", color = TextMuted) },
+                maxLines = 3
+            )
+            Button(
+                onClick = { if (draft.isNotBlank()) { onSend(draft); draft = "" } },
+                enabled = draft.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
+            ) { Text("Send", fontWeight = FontWeight.SemiBold) }
         }
     }
 }

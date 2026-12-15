@@ -87,6 +87,13 @@ fun SpectreAdminApp() {
     var errorLogs by remember { mutableStateOf<List<ErrorLogItem>>(emptyList()) }
     var moments by remember { mutableStateOf<List<AdminMomentItem>>(emptyList()) }
     var admins by remember { mutableStateOf<List<AdminMember>>(emptyList()) }
+    var supportThreads by remember { mutableStateOf<List<SupportThreadItem>>(emptyList()) }
+    var activeSupportThread by remember { mutableStateOf<SupportThreadItem?>(null) }
+    var activeSupportMsgs by remember { mutableStateOf<List<SupportMsg>>(emptyList()) }
+    var privateUpdate by remember { mutableStateOf<PrivateAdminUpdate?>(null) }
+    var updateProgress by remember { mutableStateOf<Int?>(null) }
+
+    val isSuperAdmin = repo.adminRole == "super_admin"
 
     fun refreshAll() {
         scope.launch {
@@ -97,12 +104,18 @@ fun SpectreAdminApp() {
             repo.fetchErrorLogs().onSuccess { errorLogs = it }
             repo.fetchActiveMoments().onSuccess { moments = it }
             repo.fetchAdmins().onSuccess { admins = it }
+            repo.fetchSupportThreads().onSuccess { supportThreads = it }
             loading = false
         }
     }
 
-    LaunchedEffect(signedIn) { if (signedIn) refreshAll() }
-    BackHandler(enabled = signedIn && tab != 0) { tab = 0 }
+    LaunchedEffect(signedIn) {
+        repo.cleanupOldAdminUpdates()
+        if (signedIn) refreshAll()
+    }
+    BackHandler(enabled = signedIn && (activeSupportThread != null || tab != 0)) {
+        if (activeSupportThread != null) activeSupportThread = null else tab = 0
+    }
 
     Box(
         Modifier
@@ -139,6 +152,13 @@ fun SpectreAdminApp() {
                             }
                         }
                         Row {
+                            IconButton(onClick = {
+                                scope.launch {
+                                    repo.checkPrivateAdminUpdate()
+                                        .onSuccess { privateUpdate = it }
+                                        .onFailure { statusMsg = it.message ?: "Update check failed." }
+                                }
+                            }) { Icon(Icons.Default.SystemUpdate, "Private Admin Updates", tint = SoftGold) }
                             IconButton(onClick = { refreshAll() }) { Icon(Icons.Default.Refresh, "Sync", tint = GoldAccent) }
                             IconButton(onClick = { repo.signOut(); signedIn = false }) { Icon(Icons.Default.Logout, "Sign out", tint = CrimsonAlert) }
                         }
@@ -184,6 +204,7 @@ fun SpectreAdminApp() {
                             users = users,
                             search = userSearch,
                             filter = userFilter,
+                            isSuperAdmin = isSuperAdmin,
                             statusMsg = statusMsg,
                             onSearchChange = { q -> userSearch = q; scope.launch { repo.fetchUsers(q, userFilter).onSuccess { users = it } } },
                             onFilterChange = { f -> userFilter = f; scope.launch { repo.fetchUsers(userSearch, f).onSuccess { users = it } } },
@@ -191,6 +212,13 @@ fun SpectreAdminApp() {
                                 scope.launch {
                                     val r = repo.setUserStatus(uid, st)
                                     statusMsg = r.fold({ "User status updated to $st." }, { it.message ?: "Update failed." })
+                                    refreshAll()
+                                }
+                            },
+                            onAssignRole = { em, rl ->
+                                scope.launch {
+                                    val r = repo.grantAdmin(em, rl)
+                                    statusMsg = r.fold({ "Assigned $rl role to $em." }, { it.message ?: "Role assignment failed." })
                                     refreshAll()
                                 }
                             },
@@ -202,36 +230,59 @@ fun SpectreAdminApp() {
                                 }
                             }
                         )
-                        2 -> ModerationTab(
-                            reports = reports,
-                            moments = moments,
-                            statusMsg = statusMsg,
-                            onDormantReported = { uid, repId ->
-                                scope.launch {
-                                    repo.setUserStatus(uid, "dormant")
-                                    repo.resolveReport(repId)
-                                    statusMsg = "Reported user set to dormant and report resolved."
-                                    refreshAll()
+                        2 -> if (activeSupportThread != null) {
+                            val t = activeSupportThread!!
+                            AdminSupportReplyScreen(
+                                thread = t,
+                                messages = activeSupportMsgs,
+                                onBack = { activeSupportThread = null },
+                                onReply = { body ->
+                                    scope.launch {
+                                        repo.replySupport(t.userId, body)
+                                        repo.fetchSupportMessages(t.userId).onSuccess { activeSupportMsgs = it }
+                                        refreshAll()
+                                    }
                                 }
-                            },
-                            onDismissReport = { repId ->
-                                scope.launch {
-                                    repo.resolveReport(repId)
-                                    statusMsg = "Report dismissed."
-                                    refreshAll()
+                            )
+                        } else {
+                            ModerationTab(
+                                reports = reports,
+                                moments = moments,
+                                supportThreads = supportThreads,
+                                statusMsg = statusMsg,
+                                onOpenSupportThread = { th ->
+                                    activeSupportThread = th
+                                    scope.launch { repo.fetchSupportMessages(th.userId).onSuccess { activeSupportMsgs = it } }
+                                },
+                                onDormantReported = { uid, repId ->
+                                    scope.launch {
+                                        repo.setUserStatus(uid, "dormant")
+                                        repo.resolveReport(repId)
+                                        statusMsg = "Reported user set to dormant and report resolved."
+                                        refreshAll()
+                                    }
+                                },
+                                onDismissReport = { repId ->
+                                    scope.launch {
+                                        repo.resolveReport(repId)
+                                        statusMsg = "Report dismissed."
+                                        refreshAll()
+                                    }
+                                },
+                                onDeleteMoment = { mid ->
+                                    scope.launch {
+                                        repo.deleteMoment(mid)
+                                        statusMsg = "Moment removed by admin."
+                                        refreshAll()
+                                    }
                                 }
-                            },
-                            onDeleteMoment = { mid ->
-                                scope.launch {
-                                    repo.deleteMoment(mid)
-                                    statusMsg = "Moment removed by admin."
-                                    refreshAll()
-                                }
-                            }
-                        )
+                            )
+                        }
                         else -> OpsAndAiTab(
                             logs = errorLogs,
                             admins = admins,
+                            isSuperAdmin = isSuperAdmin,
+                            myEmail = repo.adminEmail.orEmpty(),
                             initialApiKey = repo.aiApiKey,
                             statusMsg = statusMsg,
                             onSaveApiKey = { repo.aiApiKey = it; statusMsg = "AI API key saved locally." },
@@ -240,6 +291,13 @@ fun SpectreAdminApp() {
                                 scope.launch {
                                     val r = repo.grantAdmin(em, rl)
                                     statusMsg = r.fold({ "Admin privileges granted to $em ($rl)." }, { it.message ?: "Failed." })
+                                    refreshAll()
+                                }
+                            },
+                            onRevokeAdmin = { em ->
+                                scope.launch {
+                                    val r = repo.revokeAdmin(em)
+                                    statusMsg = r.fold({ "Revoked admin access for $em." }, { it.message ?: "Failed." })
                                     refreshAll()
                                 }
                             },
@@ -254,6 +312,41 @@ fun SpectreAdminApp() {
                     }
                 }
             }
+        }
+
+        privateUpdate?.let { upd ->
+            AlertDialog(
+                onDismissRequest = { if (updateProgress == null) privateUpdate = null },
+                containerColor = Color(0xFF14161D),
+                title = { Text(if (upd.hasUpdate) "Private Admin Update v${upd.versionName}" else "Spectre Admin is up to date", color = TextMain) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Installed: v${BuildConfig.VERSION_NAME}", color = TextDim, fontSize = 12.sp)
+                        Text(upd.releaseNotes, color = TextMain, fontSize = 13.sp)
+                        updateProgress?.let { p ->
+                            LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth(), color = GoldAccent)
+                            Text("Downloading private build: $p%", color = SoftGold, fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (upd.hasUpdate && updateProgress == null) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    updateProgress = 1
+                                    val r = repo.downloadAndInstallPrivateUpdate(upd) { updateProgress = it }
+                                    updateProgress = null
+                                    if (r.isFailure) statusMsg = r.exceptionOrNull()?.message ?: "Update failed."
+                                    else privateUpdate = null
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+                        ) { Text("Download & Install", fontWeight = FontWeight.Bold) }
+                    }
+                },
+                dismissButton = { if (updateProgress == null) TextButton(onClick = { privateUpdate = null }) { Text("Close", color = TextDim) } }
+            )
         }
     }
 }
@@ -339,13 +432,16 @@ private fun UsersAdminTab(
     users: List<AdminUserItem>,
     search: String,
     filter: String,
+    isSuperAdmin: Boolean,
     statusMsg: String,
     onSearchChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
     onSetStatus: (String, String) -> Unit,
+    onAssignRole: (String, String) -> Unit,
     onPermanentDelete: (String) -> Unit
 ) {
     var confirmDeleteUser by remember { mutableStateOf<AdminUserItem?>(null) }
+    var roleAssignUser by remember { mutableStateOf<AdminUserItem?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (statusMsg.isNotBlank()) item { StatusBanner(statusMsg) }
         item {
@@ -391,18 +487,45 @@ private fun UsersAdminTab(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (u.accountStatus != "active") {
-                            OutlinedButton(onClick = { onSetStatus(u.id, "active") }) { Text("Activate", color = EmeraldOk, fontSize = 11.sp) }
+                            OutlinedButton(onClick = { onSetStatus(u.id, "active") }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Activate", color = EmeraldOk, fontSize = 11.sp) }
                         }
                         if (u.accountStatus != "dormant") {
-                            OutlinedButton(onClick = { onSetStatus(u.id, "dormant") }) { Text("Dormant", color = SoftGold, fontSize = 11.sp) }
+                            OutlinedButton(onClick = { onSetStatus(u.id, "dormant") }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Dormant", color = SoftGold, fontSize = 11.sp) }
                         }
-                        OutlinedButton(onClick = { confirmDeleteUser = u }, border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.5f))) {
-                            Text("Delete Forever", color = CrimsonAlert, fontSize = 11.sp)
+                        if (isSuperAdmin && u.email.isNotBlank()) {
+                            OutlinedButton(onClick = { roleAssignUser = u }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Make Admin", color = GoldAccent, fontSize = 11.sp) }
+                            OutlinedButton(onClick = { confirmDeleteUser = u }, contentPadding = PaddingValues(horizontal = 10.dp), border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.5f))) {
+                                Text("Delete", color = CrimsonAlert, fontSize = 11.sp)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    roleAssignUser?.let { target ->
+        AlertDialog(
+            onDismissRequest = { roleAssignUser = null },
+            containerColor = Color(0xFF14161D),
+            title = { Text("Assign Admin Role to @${target.username}", color = TextMain) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(target.email, color = SoftGold, fontSize = 12.sp)
+                    OutlinedButton(onClick = { onAssignRole(target.email, "moderator"); roleAssignUser = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Moderator (Reports, Moments & Dormant)", color = TextMain, fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { onAssignRole(target.email, "support"); roleAssignUser = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Support Agent (Client Support & Broadcasts)", color = TextMain, fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { onAssignRole(target.email, "super_admin"); roleAssignUser = null }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, GoldAccent)) {
+                        Text("Super Admin (Full Control)", color = GoldAccent, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { roleAssignUser = null }) { Text("Cancel", color = TextDim) } }
+        )
     }
 
     confirmDeleteUser?.let { target ->
@@ -421,14 +544,29 @@ private fun UsersAdminTab(
 private fun ModerationTab(
     reports: List<UserReportItem>,
     moments: List<AdminMomentItem>,
+    supportThreads: List<SupportThreadItem>,
     statusMsg: String,
+    onOpenSupportThread: (SupportThreadItem) -> Unit,
     onDormantReported: (String, String) -> Unit,
     onDismissReport: (String) -> Unit,
     onDeleteMoment: (String) -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (statusMsg.isNotBlank()) item { StatusBanner(statusMsg) }
-        item { Text("USER REPORTS (${reports.size})", color = CrimsonAlert, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
+        item { Text("CLIENT SUPPORT INBOX (${supportThreads.size})", color = GoldAccent, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
+        if (supportThreads.isEmpty()) item { Text("No client support messages yet.", color = TextDim, fontSize = 13.sp) }
+        else items(supportThreads, key = { it.userId }) { th ->
+            AdminCard {
+                Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("@${th.username} · ${th.messageCount} msgs", color = SoftGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(th.lastMessage, color = TextMain, fontSize = 12.sp, maxLines = 2)
+                    }
+                    TextButton(onClick = { onOpenSupportThread(th) }) { Text("Reply", color = GoldAccent, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(6.dp)); Text("USER REPORTS (${reports.size})", color = CrimsonAlert, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
         if (reports.isEmpty()) item { Text("No open user reports.", color = TextDim, fontSize = 13.sp) }
         else items(reports, key = { it.id }) { r ->
             AdminCard {
@@ -459,17 +597,65 @@ private fun ModerationTab(
 }
 
 @Composable
+private fun AdminSupportReplyScreen(
+    thread: SupportThreadItem,
+    messages: List<SupportMsg>,
+    onBack: () -> Unit,
+    onReply: (String) -> Unit
+) {
+    var draft by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Row(Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = TextMain) }
+            Column {
+                Text("Support: @${thread.username}", color = TextMain, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(thread.displayName, color = SoftGold, fontSize = 11.sp)
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(messages, key = { it.id }) { m ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.End else Arrangement.Start) {
+                    Surface(
+                        color = if (m.fromAdmin) GoldAccent.copy(alpha = 0.2f) else CardBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, if (m.fromAdmin) GoldAccent.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.1f)),
+                        modifier = Modifier.widthIn(max = 300.dp)
+                    ) {
+                        Column(Modifier.padding(11.dp)) {
+                            Text(if (m.fromAdmin) "Spectre Support" else "@${thread.username}", color = SoftGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(m.body, color = TextMain, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(draft, { draft = it.take(1500) }, modifier = Modifier.weight(1f), placeholder = { Text("Reply to @${thread.username}...", color = TextDim) })
+            Button(
+                onClick = { if (draft.isNotBlank()) { onReply(draft); draft = "" } },
+                enabled = draft.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+            ) { Text("Send", fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
 private fun OpsAndAiTab(
     logs: List<ErrorLogItem>,
     admins: List<AdminMember>,
+    isSuperAdmin: Boolean,
+    myEmail: String,
     initialApiKey: String,
     statusMsg: String,
     onSaveApiKey: (String) -> Unit,
     onClearLogs: () -> Unit,
     onGrantAdmin: (String, String) -> Unit,
+    onRevokeAdmin: (String) -> Unit,
     onAskAi: (String, (String) -> Unit) -> Unit
 ) {
     var newAdminEmail by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf("moderator") }
     var apiKey by remember { mutableStateOf(initialApiKey) }
     var aiPrompt by remember { mutableStateOf("Summarize the top bugs or user issues from the latest logs and suggest fixes.") }
     var aiReply by remember { mutableStateOf("") }
@@ -498,13 +684,27 @@ private fun OpsAndAiTab(
             AdminCard {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Admin Access Control (${admins.size})", color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    admins.forEach { a -> Text("${a.email} · ${a.role}", color = TextMain, fontSize = 12.sp) }
-                    OutlinedTextField(newAdminEmail, { newAdminEmail = it }, label = { Text("Grant admin email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedButton(
-                        onClick = { onGrantAdmin(newAdminEmail, "super_admin"); newAdminEmail = "" },
-                        enabled = newAdminEmail.contains("@"),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Grant Super Admin", color = GoldAccent) }
+                    admins.forEach { a ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${a.email} · ${a.role}", color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            if (isSuperAdmin && !a.email.equals(myEmail, ignoreCase = true)) {
+                                TextButton(onClick = { onRevokeAdmin(a.email) }) { Text("Revoke", color = CrimsonAlert, fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                    if (isSuperAdmin) {
+                        OutlinedTextField(newAdminEmail, { newAdminEmail = it }, label = { Text("Grant admin email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("moderator" to "Moderator", "support" to "Support", "super_admin" to "Super Admin").forEach { (r, label) ->
+                                FilterChip(selected = selectedRole == r, onClick = { selectedRole = r }, label = { Text(label, fontSize = 11.sp) })
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { onGrantAdmin(newAdminEmail, selectedRole); newAdminEmail = "" },
+                            enabled = newAdminEmail.contains("@"),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Grant $selectedRole", color = GoldAccent) }
+                    }
                 }
             }
         }

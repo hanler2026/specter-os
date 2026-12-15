@@ -1,16 +1,50 @@
 package com.spectreos.admin.data
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.StatFs
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.spectreos.admin.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class AdminIdentity(val email: String, val role: String)
+
+data class SupportThreadItem(
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val lastMessage: String,
+    val lastFromAdmin: Boolean,
+    val lastAt: String,
+    val messageCount: Int
+)
+
+data class SupportMsg(
+    val id: String,
+    val fromAdmin: Boolean,
+    val senderLabel: String,
+    val body: String,
+    val createdAt: String
+)
+
+data class PrivateAdminUpdate(
+    val versionName: String,
+    val versionCode: Int,
+    val storagePath: String,
+    val releaseNotes: String,
+    val hasUpdate: Boolean
+)
 
 data class DashboardStats(
     val totalUsers: Int = 0,
@@ -66,8 +100,8 @@ data class AdminMomentItem(
 
 data class AdminMember(val id: String, val email: String, val role: String)
 
-class SpectreAdminRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("spectre_admin_session", Context.MODE_PRIVATE)
+class SpectreAdminRepository(private val appContext: Context) {
+    private val prefs = appContext.getSharedPreferences("spectre_admin_session", Context.MODE_PRIVATE)
     private val baseUrl = BuildConfig.SPECTRE_CLOUD_URL.trimEnd('/')
     private val anonKey = BuildConfig.SPECTRE_CLOUD_KEY
 
@@ -281,8 +315,113 @@ class SpectreAdminRepository(context: Context) {
     }
 
     suspend fun grantAdmin(email: String, role: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val (code, _) = request("/rest/v1/rpc/spectre_admin_grant_admin", "POST", JSONObject().put("target_email", email).put("target_role", role))
-        if (code in 200..299) Result.success(Unit) else Result.failure(Exception("Could not grant admin access."))
+        val (code, text) = request("/rest/v1/rpc/spectre_admin_grant_admin", "POST", JSONObject().put("target_email", email).put("target_role", role))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(text.ifBlank { "Could not grant admin access." }))
+    }
+
+    suspend fun revokeAdmin(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_admin_revoke_admin", "POST", JSONObject().put("target_email", email))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(text.ifBlank { "Could not revoke admin access." }))
+    }
+
+    suspend fun fetchSupportThreads(): Result<List<SupportThreadItem>> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_admin_list_support_threads", "POST", JSONObject())
+        if (code !in 200..299) return@withContext Result.failure(Exception("Could not load support inbox."))
+        val arr = JSONArray(text)
+        Result.success((0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SupportThreadItem(
+                o.optString("user_id"), o.optString("username"), o.optString("display_name"),
+                o.optString("last_message"), o.optBoolean("last_from_admin"), o.optString("last_at"), o.optInt("message_count")
+            )
+        })
+    }
+
+    suspend fun fetchSupportMessages(userId: String): Result<List<SupportMsg>> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_admin_get_support_messages", "POST", JSONObject().put("target_user_id", userId))
+        if (code !in 200..299) return@withContext Result.failure(Exception("Could not load messages."))
+        val arr = JSONArray(text)
+        Result.success((0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SupportMsg(o.optString("id"), o.optBoolean("from_admin"), o.optString("sender_label"), o.optString("body"), o.optString("created_at"))
+        })
+    }
+
+    suspend fun replySupport(userId: String, body: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, _) = request("/rest/v1/rpc/spectre_admin_reply_support", "POST", JSONObject().put("target_user_id", userId).put("msg_body", body.trim()))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception("Could not send reply."))
+    }
+
+    fun cleanupOldAdminUpdates() {
+        runCatching { File(appContext.cacheDir, "admin_updates").listFiles()?.forEach { it.delete() } }
+    }
+
+    suspend fun checkPrivateAdminUpdate(): Result<PrivateAdminUpdate> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_admin_latest_release", "POST", JSONObject())
+        if (code !in 200..299) return@withContext Result.failure(Exception("Could not check private admin updates."))
+        val arr = JSONArray(text)
+        if (arr.length() == 0) {
+            return@withContext Result.success(PrivateAdminUpdate(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, "", "You are on the latest Spectre Admin build.", false))
+        }
+        val o = arr.getJSONObject(0)
+        val vCode = o.optInt("version_code", BuildConfig.VERSION_CODE)
+        Result.success(
+            PrivateAdminUpdate(
+                versionName = o.optString("version_name", BuildConfig.VERSION_NAME),
+                versionCode = vCode,
+                storagePath = o.optString("storage_path"),
+                releaseNotes = o.optString("release_notes", "Private Spectre Admin update."),
+                hasUpdate = vCode > BuildConfig.VERSION_CODE
+            )
+        )
+    }
+
+    suspend fun downloadAndInstallPrivateUpdate(update: PrivateAdminUpdate, onProgress: (Int) -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val stat = StatFs(appContext.cacheDir.absolutePath)
+            if (stat.availableBytes < 80L * 1024L * 1024L) {
+                throw IllegalStateException("Phone storage is full. Free space to install the update.")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !appContext.packageManager.canRequestPackageInstalls()) {
+                val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${appContext.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(i)
+                throw IllegalStateException("Allow Spectre Admin to install updates, then tap Download again.")
+            }
+            val encodedPath = update.storagePath.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+            val (signCode, signText) = request("/storage/v1/object/sign/spectre-admin-releases/$encodedPath", "POST", JSONObject().put("expiresIn", 300))
+            if (signCode !in 200..299) throw IllegalStateException("Could not authorize private update download.")
+            val rawUrl = JSONObject(signText).optString("signedURL")
+            val fullUrl = if (rawUrl.startsWith("http")) rawUrl else "$baseUrl/storage/v1/${rawUrl.trimStart('/')}"
+
+            val dir = File(appContext.cacheDir, "admin_updates").apply { mkdirs() }
+            val target = File(dir, "spectre-admin-update.apk")
+            if (target.exists()) target.delete()
+
+            val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply { connectTimeout = 15000; readTimeout = 30000 }
+            val total = conn.contentLengthLong
+            var done = 0L
+            conn.inputStream.use { inp ->
+                target.outputStream().use { out ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val r = inp.read(buf)
+                        if (r <= 0) break
+                        out.write(buf, 0, r)
+                        done += r
+                        if (total > 0) onProgress(((done * 100) / total).toInt().coerceIn(0, 100))
+                    }
+                }
+            }
+            conn.disconnect()
+            onProgress(100)
+            val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", target)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(installIntent)
+        }
     }
 
     suspend fun askAiModerator(prompt: String): Result<String> = withContext(Dispatchers.IO) {

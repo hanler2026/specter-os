@@ -29,6 +29,15 @@ data class NotificationItem(
     val body: String,
     val actorUsername: String,
     val actorAvatarUrl: String,
+    val createdAt: String,
+    val targetId: String = ""
+)
+
+data class SupportMessageItem(
+    val id: String,
+    val fromAdmin: Boolean,
+    val senderLabel: String,
+    val body: String,
     val createdAt: String
 )
 
@@ -851,9 +860,25 @@ class SpectreCloudRepository(private val appContext: Context) {
             val o = arr.getJSONObject(i)
             NotificationItem(
                 o.optString("id"), o.optString("kind"), o.optString("title"),
-                o.optString("body"), o.optString("actor_username"), o.optString("actor_avatar_url"), o.optString("created_at")
+                o.optString("body"), o.optString("actor_username"), o.optString("actor_avatar_url"),
+                o.optString("created_at"), o.optString("target_id")
             )
         })
+    }
+
+    suspend fun fetchMySupportMessages(): Result<List<SupportMessageItem>> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_list_my_support_messages", "POST", JSONObject())
+        if (code !in 200..299) return@withContext Result.failure(Exception(parseError(text, "Could not load support chat")))
+        val arr = JSONArray(text)
+        Result.success((0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SupportMessageItem(o.optString("id"), o.optBoolean("from_admin"), o.optString("sender_label"), o.optString("body"), o.optString("created_at"))
+        })
+    }
+
+    suspend fun sendSupportMessage(body: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val (code, text) = request("/rest/v1/rpc/spectre_send_support_message", "POST", JSONObject().put("msg_body", body.trim()))
+        if (code in 200..299) Result.success(Unit) else Result.failure(Exception(parseError(text, "Could not send support message")))
     }
 
     suspend fun verifyAccountPassword(password: String): Result<Boolean> = withContext(Dispatchers.IO) {

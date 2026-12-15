@@ -17,8 +17,10 @@ import com.spectreos.social.data.MessageAttachment
 import com.spectreos.social.data.NotificationItem
 import com.spectreos.social.data.PresenceInfo
 import com.spectreos.social.data.SpectreCloudRepository
+import com.spectreos.social.data.SpectreNotifier
 import com.spectreos.social.data.SpectreRealtimeChat
 import com.spectreos.social.data.SpectreUpdater
+import com.spectreos.social.data.SupportMessageItem
 import com.spectreos.social.data.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,12 +75,15 @@ data class SocialUiState(
     val lockedConversationIds: Set<String> = emptySet(),
     val hasChatLockPin: Boolean = false,
     val activeChatTheme: String = "obsidian",
-    val hasSeenWelcome: Boolean = true
+    val hasSeenWelcome: Boolean = true,
+    val supportMessages: List<SupportMessageItem> = emptyList(),
+    val availableUpdateVersion: String? = null
 )
 
 class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = SpectreCloudRepository(app.applicationContext)
     private val updater = SpectreUpdater(app.applicationContext)
+    private val notifier = SpectreNotifier(app.applicationContext)
     private val _state = MutableStateFlow(
         SocialUiState(
             signedIn = repo.isSignedIn(),
@@ -105,6 +110,11 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         updater.cleanupInstalledUpdates()
+        viewModelScope.launch {
+            updater.checkForUpdates().onSuccess { info ->
+                if (info.hasUpdate) _state.value = _state.value.copy(availableUpdateVersion = info.latestVersion)
+            }
+        }
         if (repo.isSignedIn()) {
             refreshAll()
             startPresenceHeartbeat()
@@ -348,11 +358,19 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshMessagesSilent(convId: String) {
         viewModelScope.launch {
+            val prevLastId = _state.value.messages.lastOrNull()?.id
             val result = repo.fetchMessages(convId)
             val readCursor = repo.markConversationReadAndGetPeerCursor(convId).getOrNull()
             if (_state.value.activeConversation?.id == convId && result.isSuccess) {
+                val updated = result.getOrNull() ?: _state.value.messages
+                val latest = updated.lastOrNull()
+                if (latest != null && latest.id != prevLastId && latest.senderId != _state.value.profile?.id && !repo.isChatMuted(convId)) {
+                    notifier.playReceiveSound()
+                    val title = _state.value.activeConversation?.title ?: "Spectre Social"
+                    notifier.showSystemNotification(title, if (latest.viewOnce) "Ghost Mode media" else latest.body)
+                }
                 _state.value = _state.value.copy(
-                    messages = result.getOrNull() ?: _state.value.messages,
+                    messages = updated,
                     peerLastReadAt = readCursor ?: _state.value.peerLastReadAt
                 )
             }
@@ -408,7 +426,10 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
                 sendingMessage = false,
                 statusMessage = result.exceptionOrNull()?.message ?: if (scheduledForIso != null) "Message scheduled." else ""
             )
-            if (result.isSuccess) refreshMessages(conv.id)
+            if (result.isSuccess) {
+                notifier.playSendSound()
+                refreshMessages(conv.id)
+            }
         }
     }
 
@@ -429,7 +450,10 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
                 sendingMessage = false,
                 statusMessage = result.exceptionOrNull()?.message ?: if (ghostMode) "Ghost Mode media sent." else ""
             )
-            if (result.isSuccess) refreshMessages(conv.id)
+            if (result.isSuccess) {
+                notifier.playSendSound()
+                refreshMessages(conv.id)
+            }
         }
     }
 
@@ -880,6 +904,25 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     fun setChatMuted(convId: String, muted: Boolean) { repo.setChatMuted(convId, muted) }
     fun isChatVibrate(convId: String): Boolean = repo.isChatVibrate(convId)
     fun setChatVibrate(convId: String, vibrate: Boolean) { repo.setChatVibrate(convId, vibrate) }
+
+    fun loadSupportMessages() {
+        viewModelScope.launch {
+            repo.fetchMySupportMessages().onSuccess { _state.value = _state.value.copy(supportMessages = it) }
+        }
+    }
+
+    fun sendSupportMessage(body: String) {
+        if (body.isBlank()) return
+        viewModelScope.launch {
+            val res = repo.sendSupportMessage(body)
+            if (res.isSuccess) {
+                notifier.playSendSound()
+                loadSupportMessages()
+            } else {
+                _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not send message.")
+            }
+        }
+    }
 
     fun submitFeedback(message: String) {
         if (message.isBlank()) return

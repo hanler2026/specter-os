@@ -101,12 +101,25 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showSupportChat by rememberSaveable { mutableStateOf(false) }
     var showCreateMoment by rememberSaveable { mutableStateOf(false) }
     var showPeerProfile by rememberSaveable { mutableStateOf(false) }
+    var showChatSearch by rememberSaveable { mutableStateOf(false) }
+    var chatSearchQuery by rememberSaveable { mutableStateOf("") }
+    var activityMomentId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(state.signedIn) {
+        if (state.signedIn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // System Back on Moments/People tabs returns to Chats instead of closing app
-    BackHandler(enabled = state.signedIn && !showProfile && !showSettings && !showNotifications && !showCreateMoment && state.activeConversation == null && selectedTab != 0) {
-        selectedTab = 0
+    BackHandler(enabled = state.signedIn && !showProfile && !showSettings && !showNotifications && !showSupportChat && !showCreateMoment && activityMomentId == null && state.activeConversation == null && (selectedTab != 0 || showChatSearch)) {
+        if (showChatSearch) { showChatSearch = false; chatSearchQuery = "" } else selectedTab = 0
     }
 
     // Chat Lock PIN state
@@ -153,6 +166,21 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                 onRefresh = vm::refreshAll,
                 onSignOut = { showProfile = false; showSettings = false; vm.signOut() }
             )
+            showSupportChat -> SupportChatScreen(
+                messages = state.supportMessages,
+                onBack = { showSupportChat = false },
+                onSend = vm::sendSupportMessage
+            )
+            activityMomentId != null && state.moments.any { it.id == activityMomentId } -> {
+                val targetMoment = state.moments.first { it.id == activityMomentId }
+                MomentActivityScreen(
+                    moment = targetMoment,
+                    engagement = state.momentEngagement,
+                    loading = state.loadingMomentEngagement,
+                    onBack = { activityMomentId = null; vm.closeMomentEngagement() },
+                    onOpenComments = { vm.openMomentComments(targetMoment) }
+                )
+            }
             showSettings -> SettingsHubScreen(
                 state = state,
                 onBack = { showSettings = false },
@@ -166,6 +194,7 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                 onSetChatLockPin = vm::setChatLockPin,
                 onClearCache = vm::clearLocalMediaCache,
                 onCheckUpdates = vm::checkForUpdates,
+                onOpenSupportChat = { vm.loadSupportMessages(); showSupportChat = true },
                 onSubmitFeedback = vm::submitFeedback,
                 onSetDormant = { showSettings = false; showProfile = false; vm.setAccountDormant() },
                 onRequestDeletion = { reason -> showSettings = false; showProfile = false; vm.requestAccountDeletion(reason) },
@@ -180,7 +209,38 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
             )
             showNotifications -> NotificationsScreen(
                 notifications = state.notifications,
-                onBack = { showNotifications = false }
+                availableUpdateVersion = state.availableUpdateVersion,
+                onBack = { showNotifications = false },
+                onTapUpdateBanner = { showNotifications = false; vm.checkForUpdates() },
+                onTapNotification = { notif ->
+                    showNotifications = false
+                    when (notif.kind) {
+                        "moment_like" -> {
+                            val m = state.moments.firstOrNull { it.id == notif.targetId }
+                            if (m != null) {
+                                vm.loadMomentEngagement(m)
+                                activityMomentId = m.id
+                            } else selectedTab = 1
+                        }
+                        "moment_comment" -> {
+                            selectedTab = 1
+                            state.moments.firstOrNull { it.id == notif.targetId }?.let(vm::openMomentComments)
+                        }
+                        "connection_request", "connection_accepted" -> {
+                            selectedTab = 2
+                            vm.refreshAll()
+                        }
+                        "support_reply" -> {
+                            vm.loadSupportMessages()
+                            showSupportChat = true
+                        }
+                        "announcement" -> {
+                            if (notif.title.contains("update", ignoreCase = true) || notif.body.contains("update", ignoreCase = true)) {
+                                vm.checkForUpdates()
+                            }
+                        }
+                    }
+                }
             )
             showCreateMoment -> CreateMomentScreen(
                 onBack = { showCreateMoment = false },
@@ -255,6 +315,8 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                         SocialTopBar(
                             state = state,
                             selectedTab = selectedTab,
+                            searchOpen = showChatSearch,
+                            onToggleChatSearch = { showChatSearch = !showChatSearch; if (!showChatSearch) chatSearchQuery = "" },
                             onProfile = { showProfile = true },
                             onNotifications = { vm.loadNotifications(); showNotifications = true }
                         )
@@ -262,6 +324,9 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                             when (selectedTab) {
                                 0 -> ChatsScreen(
                                     state = state,
+                                    showSearch = showChatSearch,
+                                    searchQuery = chatSearchQuery,
+                                    onSearchQueryChange = { chatSearchQuery = it },
                                     onOpen = ::requestOpenConversation,
                                     onTogglePin = vm::togglePinConversation,
                                     onSetUnread = vm::setConversationUnread,
@@ -279,8 +344,8 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                                     onLike = vm::toggleMomentLike,
                                     onSeen = vm::recordMomentView,
                                     onDownload = vm::downloadMoment,
-                                    onEngagement = vm::loadMomentEngagement,
-                                    onCloseEngagement = vm::closeMomentEngagement,
+                                    onEngagement = { m -> vm.loadMomentEngagement(m); activityMomentId = m.id },
+                                    onCloseEngagement = { activityMomentId = null; vm.closeMomentEngagement() },
                                     onReply = vm::replyToMoment,
                                     onOpenComments = vm::openMomentComments,
                                     onCloseComments = vm::closeMomentComments,
@@ -402,6 +467,8 @@ private fun FloatingGlassNavBar(
 private fun SocialTopBar(
     state: SocialUiState,
     selectedTab: Int,
+    searchOpen: Boolean,
+    onToggleChatSearch: () -> Unit,
     onProfile: () -> Unit,
     onNotifications: () -> Unit
 ) {
@@ -420,10 +487,10 @@ private fun SocialTopBar(
         when (selectedTab) {
             0 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconButton(
-                    onClick = onNotifications,
-                    modifier = Modifier.size(36.dp).background(Color.White.copy(alpha = 0.07f), CircleShape)
+                    onClick = onToggleChatSearch,
+                    modifier = Modifier.size(36.dp).background(if (searchOpen) MetallicGold.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.07f), CircleShape)
                 ) {
-                    Icon(Icons.Default.Notifications, "Notifications", tint = MetallicGold, modifier = Modifier.size(19.dp))
+                    Icon(if (searchOpen) Icons.Default.Close else Icons.Default.Search, "Search chats", tint = MetallicGold, modifier = Modifier.size(19.dp))
                 }
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onProfile)) {
                     UserAvatar(state.profile?.avatarUrl.orEmpty(), state.profile?.displayName ?: "Spectre", 38.dp)
@@ -555,6 +622,9 @@ private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ChatsScreen(
     state: SocialUiState,
+    showSearch: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onOpen: (ConversationItem) -> Unit,
     onTogglePin: (ConversationItem) -> Unit,
     onSetUnread: (ConversationItem, Boolean) -> Unit,
@@ -570,13 +640,30 @@ private fun ChatsScreen(
     val activeChats = remember(state.conversations) { state.conversations.filterNot { it.isArchived } }
     val archivedChats = remember(state.conversations) { state.conversations.filter { it.isArchived } }
     val unreadCount = remember(activeChats) { activeChats.count { it.markedUnread } }
-    val displayed = if (showArchived) archivedChats else activeChats
+    val baseList = if (showArchived) archivedChats else activeChats
+    val displayed = remember(baseList, searchQuery) {
+        if (searchQuery.isBlank()) baseList
+        else baseList.filter { it.title.contains(searchQuery, ignoreCase = true) || it.lastMessage.contains(searchQuery, ignoreCase = true) }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 12.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 8.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
+        if (showSearch) {
+            item(key = "chat_search_bar") {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = MetallicGold) },
+                    placeholder = { Text("Search your chats...", color = TextMuted) },
+                    colors = fieldColors()
+                )
+            }
+        }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
