@@ -4,10 +4,17 @@ import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,7 +57,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
     val state by vm.state.collectAsState()
+    var showSplash by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    if (showSplash) {
+        SpectreSplashScreen(onFinished = { showSplash = false })
+        return
+    }
 
     if (!state.signedIn) {
         AuthScreen(state = state, onSignIn = vm::signIn, onSignUp = vm::signUp)
@@ -132,6 +145,66 @@ fun SpectreSocialApp(vm: SpectreSocialViewModel = viewModel()) {
                 2 -> CallsComingSoonScreen()
                 3 -> ProfileScreen(state, onUpdate = vm::updateProfile, onSignOut = vm::signOut)
             }
+        }
+    }
+}
+
+@Composable
+fun SpectreSplashScreen(onFinished: () -> Unit) {
+    val scale = remember { Animatable(0.76f) }
+    val alpha = remember { Animatable(0f) }
+    val progress = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        alpha.animateTo(1f, animationSpec = tween(700, easing = FastOutSlowInEasing))
+        scale.animateTo(1f, animationSpec = tween(750, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, animationSpec = tween(950, easing = FastOutSlowInEasing))
+        delay(250)
+        onFinished()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(MetallicGold.copy(alpha = 0.16f), MatteBlack, MatteBlack),
+                    radius = 900f
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.alpha(alpha.value).scale(scale.value).padding(32.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.spectre_logo),
+                contentDescription = "Spectre Social",
+                modifier = Modifier.size(124.dp)
+            )
+            Spacer(Modifier.height(22.dp))
+            Text(
+                "SPECTRE SOCIAL",
+                color = MetallicGold,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 4.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "LIMITLESS BY DESIGN",
+                color = TextMuted,
+                fontSize = 11.sp,
+                letterSpacing = 3.sp
+            )
+            Spacer(Modifier.height(34.dp))
+            LinearProgressIndicator(
+                progress = { progress.value },
+                modifier = Modifier.width(180.dp).height(3.dp),
+                color = MetallicGold,
+                trackColor = ObsidianCard
+            )
         }
     }
 }
