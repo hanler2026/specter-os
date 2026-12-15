@@ -7,9 +7,9 @@ This audit distinguishes what is implemented in source from what has been built,
 ## Boot and desktop
 
 - The existing physical test used an earlier ISO. It booted and accepted the temporary local login, then displayed KDE Plasma and KDE Welcome Center. That ISO did not meet the product requirement.
-- The working tree replaces the KDE package set and `startplasma-wayland` with a LightDM session that launches `labwc --session specter-shell`.
+- Commit `f59686b` replaces the KDE package set and `startplasma-wayland` with a LightDM session that launches `labwc --session specter-shell`.
 - Labwc is currently the Wayland compositor beneath the session. The visible desktop is implemented by Specter GTK Layer Shell surfaces: wallpaper, panel, app rail, live CPU/memory/storage cards, dock, and power menu. The app launcher, Files, and Settings are separate native GTK applications.
-- The shell source and image configuration have not yet completed a new GitHub ISO build or physical retest. Until they do, no claim is made that the updated desktop has passed boot acceptance.
+- GitHub Actions run [#10](https://github.com/hanler2026/specter-os/actions/runs/49500341780) passed source checks, Debian package checks, ISO construction, checksum verification, and artifact upload. Physical retest of that exact artifact remains pending.
 - The live image still has no installer, permanent local-user setup, recovery flow, or tested update/rollback system. The temporary `specter` / `live` device login is not a Specter Account.
 
 ## Application and system integration
@@ -50,4 +50,4 @@ This audit distinguishes what is implemented in source from what has been built,
 
 ## Audit limits
 
-This document records source changes and known gaps. It does not certify an ISO or hardware feature. The latest KDE/Plasma finding describes the previously tested ISO; the updated Labwc/Specter shell source still requires a new build and physical retest.
+This document records source changes and known gaps. CI certifies that an ISO was built and checksummed; it does not certify physical hardware features. The KDE/Plasma finding describes the previously tested ISO; the newer Labwc/Specter shell artifact still requires a physical retest.

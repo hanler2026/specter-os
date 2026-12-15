@@ -187,7 +187,7 @@ Publish the supported hardware list, installation guide, release artifacts, chec
 
 ## Current project status
 
-The repository is an early developer image, not yet the target OS described above. The current working tree replaces the former KDE Plasma session with a Labwc Wayland compositor and a first-party GTK Layer Shell desktop, app launcher, Files, and Settings. This source has not yet passed a new GitHub ISO build or physical boot test. Labwc remains an interim compositor: Specter does not yet own the compositor, a complete system-service layer, signed package repositories, a validated installer, or recovery/release support.
+The repository is an early developer image, not yet the target OS described above. Commit `f59686b` replaces the former KDE Plasma session with a Labwc Wayland compositor and a first-party GTK Layer Shell desktop, app launcher, Files, and Settings. GitHub Actions run [#10](https://github.com/hanler2026/specter-os/actions/runs/49500341780) successfully built and checksummed the image; the physical boot test is still pending. Labwc remains an interim compositor: Specter does not yet own the compositor, a complete system-service layer, signed package repositories, a validated installer, or recovery/release support.
 
 The old Chromium desktop remains in the repository for web-app development, not as the desktop session. Some Specter account, CRM, store, and AI views still use web UI and are not yet first-party native applications. The Python gateway, cloud identity/CRM, mobile, trading, and studio modules each need to be judged by their actual implementation and validation status, not by the product mockups.
 
