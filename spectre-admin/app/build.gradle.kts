@@ -12,8 +12,8 @@ android {
         applicationId = "com.spectreos.admin"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         buildConfigField("String", "SPECTRE_CLOUD_URL", "\"https://lvfgxjgzcrezybzsdnen.supabase.co\"")
         buildConfigField("String", "SPECTRE_CLOUD_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2Zmd4amd6Y3JlenlienNkbmVuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTMyODAsImV4cCI6MjExMjY2OTI4MH0.U8N7F6ezvKqMf0YYrJ0cN2MlSMVGsCXJ4HvjC5xoqfk\"")
@@ -32,6 +32,11 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
+
         getByName("release") {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
@@ -61,6 +66,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.13.1")

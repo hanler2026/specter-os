@@ -6,6 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -72,9 +78,17 @@ class MainActivity : ComponentActivity() {
 fun SpectreAdminApp() {
     val context = LocalContext.current
     val repo = remember { SpectreAdminRepository(context) }
-    val scope = rememberCoroutineScope()
-
     var signedIn by remember { mutableStateOf(repo.isSignedIn()) }
+    key(signedIn) {
+        AdminWorkspace(repo, signedIn) { signedIn = it }
+    }
+}
+
+private data class ReviewAction(val title: String, val detail: String, val confirm: () -> Unit)
+
+@Composable
+private fun AdminWorkspace(repo: SpectreAdminRepository, signedIn: Boolean, onSession: (Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var statusMsg by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
@@ -96,19 +110,74 @@ fun SpectreAdminApp() {
 
     val isSuperAdmin = repo.adminRole == "super_admin"
 
+    var queue by rememberSaveable { mutableStateOf(Queue.Waiting) }
+    var refreshJob by remember { mutableStateOf<Job?>(null) }
+    var syncIssue by remember { mutableStateOf("") }
+    var lastSync by remember { mutableStateOf("") }
+    var userRevision by remember { mutableIntStateOf(0) }
+    var userLoading by remember { mutableStateOf(false) }
+    var userError by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
+    val replying = remember { mutableStateMapOf<String, Boolean>() }
+    val supportBusy = reading || replying[activeSupportThread?.userId] == true
+    var supportError by remember { mutableStateOf("") }
+    var supportRevision by remember { mutableIntStateOf(0) }
+    val replies = remember { mutableStateMapOf<String, String>() }
+    var queueSearch by rememberSaveable(queue) { mutableStateOf("") }
+    var publishing by remember { mutableStateOf(false) }
+    var broadcastTitle by rememberSaveable { mutableStateOf("") }
+    var broadcastBody by rememberSaveable { mutableStateOf("") }
+    var pending by remember { mutableStateOf<ReviewAction?>(null) }
+
     fun refreshAll() {
-        scope.launch {
+        refreshJob?.cancel()
+        userRevision++
+        refreshJob = scope.launch {
             loading = true
-            repo.fetchDashboardStats().onSuccess { stats = it }
-            repo.fetchUsers(userSearch, userFilter).onSuccess { users = it }
-            repo.fetchReports().onSuccess { reports = it }
-            repo.fetchErrorLogs().onSuccess { errorLogs = it }
-            repo.fetchActiveMoments().onSuccess { moments = it }
-            repo.fetchAdmins().onSuccess { admins = it }
-            repo.fetchSupportThreads().onSuccess { supportThreads = it }
-            repo.fetchEmailChangeRequests().onSuccess { emailRequests = it }
+            val missed = mutableListOf<String>()
+            repo.fetchDashboardStats().onSuccess { stats = it }.onFailure { missed.add("totals") }
+            repo.fetchSupportThreads().onSuccess { supportThreads = it }.onFailure { missed.add("support") }
+            repo.fetchReports().onSuccess { reports = it }.onFailure { missed.add("reports") }
+            if (isSuperAdmin) {
+                repo.fetchEmailChangeRequests().onSuccess { emailRequests = it }.onFailure { missed.add("email") }
+            }
+            repo.fetchActiveMoments().onSuccess { moments = it }.onFailure { missed.add("moments") }
+            repo.fetchErrorLogs().onSuccess { errorLogs = it }.onFailure { missed.add("logs") }
+            repo.fetchAdmins().onSuccess { admins = it }.onFailure { missed.add("admins") }
+            syncIssue = if (missed.isEmpty()) "" else "Could not refresh " + missed.joinToString()
+            if (missed.isEmpty()) lastSync = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
             loading = false
         }
+    }
+
+    LaunchedEffect(signedIn, tab, userSearch, userFilter, userRevision) {
+        if (!signedIn || tab != 1) return@LaunchedEffect
+        users = emptyList()
+        userLoading = true
+        userError = false
+        if (userSearch.isNotBlank()) delay(300)
+        repo.fetchUsers(userSearch.trim(), userFilter).onSuccess { users = it }.onFailure { userError = true }
+        userLoading = false
+    }
+
+    LaunchedEffect(activeSupportThread?.userId, supportRevision) {
+        reading = false
+        val thread = activeSupportThread ?: return@LaunchedEffect
+        reading = true
+        supportError = ""
+        repo.fetchSupportMessages(thread.userId).onSuccess { activeSupportMsgs = it }
+            .onFailure { supportError = "Could not load messages. Tap refresh to retry." }
+        reading = false
+    }
+
+    pending?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(action.title) },
+            text = { Text(action.detail) },
+            confirmButton = { Button(onClick = { pending = null; action.confirm() }) { Text("Confirm") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } }
+        )
     }
 
     LaunchedEffect(signedIn) {
@@ -133,7 +202,7 @@ fun SpectreAdminApp() {
                         loading = true; statusMsg = ""
                         val res = repo.signInAdmin(email, pass)
                         loading = false
-                        res.onSuccess { signedIn = true; statusMsg = "" }
+                        res.onSuccess { onSession(true) }
                             .onFailure { statusMsg = it.message ?: "Admin login failed." }
                     }
                 }
@@ -146,11 +215,11 @@ fun SpectreAdminApp() {
                         Modifier.fillMaxWidth().background(Color(0xE60A0B0F)).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Image(painterResource(R.drawable.spectre_logo), "Spectre Admin", Modifier.size(32.dp))
                             Column {
                                 Text("SPECTRE ADMIN", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.4.sp)
-                                Text("${repo.adminRole?.uppercase() ?: "ADMIN"} · ${repo.adminEmail.orEmpty()}", color = SoftGold, fontSize = 10.sp)
+                                Text("${repo.adminRole?.uppercase() ?: "ADMIN"} · ${repo.adminEmail.orEmpty()}", color = SoftGold, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Row {
@@ -161,23 +230,23 @@ fun SpectreAdminApp() {
                                         .onFailure { statusMsg = it.message ?: "Update check failed." }
                                 }
                             }) { Icon(Icons.Default.SystemUpdate, "Private Admin Updates", tint = SoftGold) }
-                            IconButton(onClick = { refreshAll() }) { Icon(Icons.Default.Refresh, "Sync", tint = GoldAccent) }
-                            IconButton(onClick = { repo.signOut(); signedIn = false }) { Icon(Icons.Default.Logout, "Sign out", tint = CrimsonAlert) }
+                            IconButton(enabled = !loading && !supportBusy, onClick = { refreshAll(); supportRevision++ }) { Icon(Icons.Default.Refresh, "Sync", tint = GoldAccent) }
+                            IconButton(onClick = { repo.signOut(); onSession(false) }) { Icon(Icons.Default.Logout, "Sign out", tint = CrimsonAlert) }
                         }
                     }
                 },
                 bottomBar = {
                     NavigationBar(containerColor = Color(0xF00B0D12)) {
                         val tabs = listOf(
-                            "Command" to Icons.Default.Dashboard,
+                            "Overview" to Icons.Default.Dashboard,
                             "Users" to Icons.Default.People,
-                            "Moderate" to Icons.Default.Gavel,
+                            "Review" to Icons.Default.Inbox,
                             "Ops & AI" to Icons.Default.BugReport
                         )
                         tabs.forEachIndexed { i, (label, icon) ->
                             NavigationBarItem(
                                 selected = tab == i,
-                                onClick = { tab = i; refreshAll() },
+                                onClick = { tab = i; activeSupportThread = null; statusMsg = "" },
                                 icon = { Icon(icon, label) },
                                 label = { Text(label, fontSize = 11.sp) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -190,15 +259,35 @@ fun SpectreAdminApp() {
                     }
                 }
             ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding)) {
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = GoldAccent)
+                    if (syncIssue.isNotEmpty()) StatusBanner(syncIssue)
                     when (tab) {
                         0 -> CommandDashboardTab(
                             stats = stats,
                             statusMsg = statusMsg,
+                            waiting = supportThreads.count { !it.lastFromAdmin },
+                            emailCount = if (isSuperAdmin) emailRequests.size else null,
+                            lastSync = lastSync,
+                            onQueue = { queueSearch = ""; queue = it; tab = 2 },
+                            onUsers = { userSearch = ""; userFilter = it; tab = 1 },
+                            publishing = publishing,
+                            bTitle = broadcastTitle,
+                            bBody = broadcastBody,
+                            onTitle = { broadcastTitle = it },
+                            onBody = { broadcastBody = it },
                             onSendBroadcast = { title, body ->
-                                scope.launch {
-                                    val r = repo.sendBroadcast(title, body)
-                                    statusMsg = r.fold({ "Broadcast published to all Spectre Social users." }, { it.message ?: "Broadcast failed." })
+                                pending = ReviewAction("Publish to all users?", "$title\n\n$body") {
+                                    scope.launch {
+                                        publishing = true
+                                        val r = repo.sendBroadcast(title, body)
+                                        publishing = false
+                                        statusMsg = r.fold({
+                                            broadcastTitle = ""
+                                            broadcastBody = ""
+                                            "Broadcast published to Spectre Social."
+                                        }, { it.message ?: "Broadcast failed." })
+                                    }
                                 }
                             }
                         )
@@ -208,8 +297,11 @@ fun SpectreAdminApp() {
                             filter = userFilter,
                             isSuperAdmin = isSuperAdmin,
                             statusMsg = statusMsg,
-                            onSearchChange = { q -> userSearch = q; scope.launch { repo.fetchUsers(q, userFilter).onSuccess { users = it } } },
-                            onFilterChange = { f -> userFilter = f; scope.launch { repo.fetchUsers(userSearch, f).onSuccess { users = it } } },
+                            loading = userLoading,
+                            failed = userError,
+                            onSearchChange = { userSearch = it },
+                            onFilterChange = { userFilter = it },
+                            onConfirm = { pending = it },
                             onSetStatus = { uid, st ->
                                 scope.launch {
                                     val r = repo.setUserStatus(uid, st)
@@ -244,17 +336,33 @@ fun SpectreAdminApp() {
                             AdminSupportReplyScreen(
                                 thread = t,
                                 messages = activeSupportMsgs,
+                                busy = supportBusy,
+                                error = supportError,
+                                draft = replies[t.userId].orEmpty(),
+                                onDraft = { replies[t.userId] = it },
                                 onBack = { activeSupportThread = null },
                                 onReply = { body ->
-                                    scope.launch {
-                                        repo.replySupport(t.userId, body)
-                                        repo.fetchSupportMessages(t.userId).onSuccess { activeSupportMsgs = it }
-                                        refreshAll()
+                                    if (!supportBusy) scope.launch {
+                                        replying[t.userId] = true
+                                        val result = repo.replySupport(t.userId, body)
+                                        if (result.isSuccess) {
+                                            replies.remove(t.userId)
+                                            if (activeSupportThread?.userId == t.userId) supportRevision++
+                                            refreshAll()
+                                        } else if (activeSupportThread?.userId == t.userId) {
+                                            supportError = "Delivery unconfirmed. Refresh before retrying."
+                                        }
+                                        replying.remove(t.userId)
                                     }
                                 }
                             )
                         } else {
                             ModerationTab(
+                                queue = queue,
+                                onQueue = { queue = it },
+                                search = queueSearch,
+                                onSearch = { queueSearch = it },
+                                onConfirm = { pending = it },
                                 reports = reports,
                                 moments = moments,
                                 supportThreads = supportThreads,
@@ -269,28 +377,30 @@ fun SpectreAdminApp() {
                                     }
                                 },
                                 onOpenSupportThread = { th ->
+                                    activeSupportMsgs = emptyList()
+                                    supportError = ""
                                     activeSupportThread = th
-                                    scope.launch { repo.fetchSupportMessages(th.userId).onSuccess { activeSupportMsgs = it } }
                                 },
                                 onDormantReported = { uid, repId ->
                                     scope.launch {
-                                        repo.setUserStatus(uid, "dormant")
-                                        repo.resolveReport(repId)
-                                        statusMsg = "Reported user set to dormant and report resolved."
+                                        statusMsg = suspendAndResolve(
+                                            { repo.setUserStatus(uid, "dormant") },
+                                            { repo.resolveReport(repId) }
+                                        )
                                         refreshAll()
                                     }
                                 },
                                 onDismissReport = { repId ->
                                     scope.launch {
-                                        repo.resolveReport(repId)
-                                        statusMsg = "Report dismissed."
+                                        statusMsg = repo.resolveReport(repId).fold(
+                                            { "Report dismissed." }, { "Could not dismiss the report." })
                                         refreshAll()
                                     }
                                 },
                                 onDeleteMoment = { mid ->
                                     scope.launch {
-                                        repo.deleteMoment(mid)
-                                        statusMsg = "Moment removed by admin."
+                                        statusMsg = repo.deleteMoment(mid).fold(
+                                            { "Moment removed." }, { "Could not remove this Moment." })
                                         refreshAll()
                                     }
                                 }
@@ -304,7 +414,14 @@ fun SpectreAdminApp() {
                             initialApiKey = repo.aiApiKey,
                             statusMsg = statusMsg,
                             onSaveApiKey = { repo.aiApiKey = it; statusMsg = "AI API key saved locally." },
-                            onClearLogs = { scope.launch { repo.clearErrorLogs(); statusMsg = "Telemetry logs cleared."; refreshAll() } },
+                            onClearLogs = {
+                                pending = ReviewAction("Clear all logs?", "This removes the collected error history.") {
+                                    scope.launch {
+                                        statusMsg = repo.clearErrorLogs().fold({ "Telemetry logs cleared." }, { "Could not clear logs." })
+                                        refreshAll()
+                                    }
+                                }
+                            },
                             onGrantAdmin = { em, rl ->
                                 scope.launch {
                                     val r = repo.grantAdmin(em, rl)
@@ -313,10 +430,12 @@ fun SpectreAdminApp() {
                                 }
                             },
                             onRevokeAdmin = { em ->
-                                scope.launch {
-                                    val r = repo.revokeAdmin(em)
-                                    statusMsg = r.fold({ "Revoked admin access for $em." }, { it.message ?: "Failed." })
-                                    refreshAll()
+                                pending = ReviewAction("Revoke admin access?", "Remove admin privileges for $em.") {
+                                    scope.launch {
+                                        val r = repo.revokeAdmin(em)
+                                        statusMsg = r.fold({ "Revoked admin access for $em." }, { it.message ?: "Failed." })
+                                        refreshAll()
+                                    }
                                 }
                             },
                             onAskAi = { prompt, cb ->
@@ -401,28 +520,72 @@ private fun AdminLoginScreen(loading: Boolean, statusMsg: String, onSignIn: (Str
 }
 
 @Composable
-private fun CommandDashboardTab(stats: DashboardStats, statusMsg: String, onSendBroadcast: (String, String) -> Unit) {
-    var bTitle by remember { mutableStateOf("") }
-    var bBody by remember { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun QueueLink(title: String, count: Int, icon: ImageVector, accent: Color, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, null, Modifier.size(21.dp), tint = accent)
+            Text(title, Modifier.weight(1f), color = TextMain, fontSize = 14.sp)
+            Text(count.toString(), color = if (count == 0) TextDim else accent, fontWeight = FontWeight.Bold)
+            Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = TextDim)
+        }
+    }
+}
+
+@Composable
+private fun CommandDashboardTab(
+    stats: DashboardStats,
+    statusMsg: String,
+    waiting: Int,
+    emailCount: Int?,
+    lastSync: String,
+    onQueue: (Queue) -> Unit,
+    onUsers: (String) -> Unit,
+    publishing: Boolean,
+    bTitle: String,
+    bBody: String,
+    onTitle: (String) -> Unit,
+    onBody: (String) -> Unit,
+    onSendBroadcast: (String, String) -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (statusMsg.isNotBlank()) item { StatusBanner(statusMsg) }
-        item { Text("LIVE TELEMETRY", color = GoldAccent, fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold) }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Overview", Modifier.weight(1f), color = TextMain, fontWeight = FontWeight.Bold, fontSize = 28.sp)
+                if (lastSync.isNotEmpty()) Text("Last sync · $lastSync", color = TextDim, fontSize = 12.sp)
+            }
+        }
+        item {
+            Surface(onClick = { onUsers("all") }, color = Color.Transparent, shape = RoundedCornerShape(24.dp)) {
+                Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF49351B), Color(0xFF211E1A), Color(0xFF18191F)))).padding(20.dp)) {
+                    Text("SOCIAL ACCOUNTS", color = SoftGold, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 11.sp)
+                    Text("%,d".format(stats.totalUsers), color = TextMain, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                    if (stats.totalUsers > 0) {
+                        LinearProgressIndicator(progress = { (stats.activeUsers.toFloat() / stats.totalUsers).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), color = GoldAccent, trackColor = Color.White.copy(alpha = .12f))
+                    }
+                    Text("${stats.activeUsers} active   ·   ${stats.dormantUsers} dormant", color = TextMain, fontSize = 13.sp)
+                }
+            }
+        }
+        item { Text("Review queue", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+        item {
+            AdminCard {
+                QueueLink("Support awaiting reply", waiting, Icons.Default.ChatBubbleOutline, GoldAccent) { onQueue(Queue.Waiting) }
+                QueueLink("Open reports", stats.openReports, Icons.Default.Flag, CrimsonAlert) { onQueue(Queue.Reports) }
+                if (emailCount != null) QueueLink("Email changes", emailCount, Icons.Default.Email, SoftGold) { onQueue(Queue.Email) }
+                QueueLink("Deletion requests", stats.pendingDeletions, Icons.Default.PersonRemove, CrimsonAlert) { onUsers("deletion_requested") }
+                QueueLink("Active Moments", stats.activeMoments, Icons.Default.Timelapse, EmeraldOk) { onQueue(Queue.Moments) }
+            }
+        }
+        item { Text("Activity", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KpiTile("Total Users", "${stats.totalUsers}", GoldAccent, Modifier.weight(1f))
-                    KpiTile("Active", "${stats.activeUsers}", EmeraldOk, Modifier.weight(1f))
-                    KpiTile("Dormant", "${stats.dormantUsers}", SoftGold, Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KpiTile("Deletion Queue", "${stats.pendingDeletions}", CrimsonAlert, Modifier.weight(1f))
-                    KpiTile("User Reports", "${stats.openReports}", CrimsonAlert, Modifier.weight(1f))
-                    KpiTile("Errors (24h)", "${stats.errorLogs24h}", SoftGold, Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     KpiTile("Conversations", "${stats.totalConversations}", TextMain, Modifier.weight(1f))
                     KpiTile("Messages", "${stats.totalMessages}", TextMain, Modifier.weight(1f))
-                    KpiTile("Active Moments", "${stats.activeMoments}", GoldAccent, Modifier.weight(1f))
+                    KpiTile("Errors (24h)", "${stats.errorLogs24h}", SoftGold, Modifier.weight(1f))
                 }
             }
         }
@@ -431,14 +594,14 @@ private fun CommandDashboardTab(stats: DashboardStats, statusMsg: String, onSend
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("System Broadcast", color = SoftGold, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     Text("Send an official Spectre notice to every user's Notifications screen.", color = TextDim, fontSize = 12.sp)
-                    OutlinedTextField(bTitle, { bTitle = it.take(80) }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(bBody, { bBody = it.take(300) }, label = { Text("Announcement message") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                    OutlinedTextField(bTitle, { onTitle(it.take(80)) }, enabled = !publishing, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(bBody, { onBody(it.take(300)) }, enabled = !publishing, label = { Text("Announcement message") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                     Button(
-                        onClick = { onSendBroadcast(bTitle, bBody); bTitle = ""; bBody = "" },
-                        enabled = bTitle.isNotBlank() && bBody.isNotBlank(),
+                        onClick = { onSendBroadcast(bTitle.trim(), bBody.trim()) },
+                        enabled = !publishing && bTitle.isNotBlank() && bBody.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
-                    ) { Text("Publish Broadcast", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (publishing) "Publishing…" else "Preview broadcast", fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -452,8 +615,11 @@ private fun UsersAdminTab(
     filter: String,
     isSuperAdmin: Boolean,
     statusMsg: String,
+    loading: Boolean,
+    failed: Boolean,
     onSearchChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
+    onConfirm: (ReviewAction) -> Unit,
     onSetStatus: (String, String) -> Unit,
     onAssignRole: (String, String) -> Unit,
     onRecoverAccount: (String, String, String) -> Unit,
@@ -472,12 +638,15 @@ private fun UsersAdminTab(
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("all" to "All", "active" to "Active", "dormant" to "Dormant", "deletion_requested" to "Deletion Queue").forEach { (id, label) ->
                     FilterChip(selected = filter == id, onClick = { onFilterChange(id) }, label = { Text(label, fontSize = 11.sp) })
                 }
             }
         }
+        if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = GoldAccent) }
+        else if (failed) item { StatusBanner("Could not load users. Tap refresh to retry.") }
+        else if (users.isEmpty()) item { Text("No users match these filters.", color = TextDim) }
         items(users, key = { it.id }) { u ->
             AdminCard {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -505,12 +674,12 @@ private fun UsersAdminTab(
                     if (u.deletionReason.isNotBlank()) {
                         Text("Deletion reason: ${u.deletionReason}", color = CrimsonAlert, fontSize = 11.sp)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (u.accountStatus != "active") {
-                            OutlinedButton(onClick = { onSetStatus(u.id, "active") }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Activate", color = EmeraldOk, fontSize = 11.sp) }
+                            OutlinedButton(onClick = { onConfirm(ReviewAction("Activate?", "Set @${u.username} to active.") { onSetStatus(u.id, "active") }) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Activate", color = EmeraldOk, fontSize = 11.sp) }
                         }
                         if (u.accountStatus != "dormant") {
-                            OutlinedButton(onClick = { onSetStatus(u.id, "dormant") }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Dormant", color = SoftGold, fontSize = 11.sp) }
+                            OutlinedButton(onClick = { onConfirm(ReviewAction("Make dormant?", "Set @${u.username} to dormant.") { onSetStatus(u.id, "dormant") }) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Dormant", color = SoftGold, fontSize = 11.sp) }
                         }
                         if (isSuperAdmin && u.email.isNotBlank()) {
                             OutlinedButton(onClick = { recoverUser = u }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Recover", color = EmeraldOk, fontSize = 11.sp) }
@@ -586,6 +755,11 @@ private fun UsersAdminTab(
 
 @Composable
 private fun ModerationTab(
+    queue: Queue,
+    onQueue: (Queue) -> Unit,
+    search: String,
+    onSearch: (String) -> Unit,
+    onConfirm: (ReviewAction) -> Unit,
     reports: List<UserReportItem>,
     moments: List<AdminMomentItem>,
     supportThreads: List<SupportThreadItem>,
@@ -598,63 +772,93 @@ private fun ModerationTab(
     onDismissReport: (String) -> Unit,
     onDeleteMoment: (String) -> Unit
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (statusMsg.isNotBlank()) item { StatusBanner(statusMsg) }
-        if (isSuperAdmin) {
-            item { Text("EMAIL CHANGE APPROVALS (${emailRequests.size})", color = SoftGold, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
-            if (emailRequests.isEmpty()) item { Text("No pending email change requests.", color = TextDim, fontSize = 13.sp) }
-            else items(emailRequests, key = { it.id }) { req ->
-                AdminCard {
-                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("@${req.username}", color = SoftGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("From: ${req.currentEmail}", color = TextDim, fontSize = 11.sp)
-                        Text("To: ${req.requestedEmail}", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { onReviewEmailRequest(req.id, true) }) { Text("Approve", color = EmeraldOk, fontSize = 11.sp) }
-                            TextButton(onClick = { onReviewEmailRequest(req.id, false) }) { Text("Reject", color = CrimsonAlert, fontSize = 11.sp) }
+    val threads = remember(supportThreads, queue, search) { filterThreads(supportThreads, queue == Queue.Waiting, search) }
+    Column(Modifier.fillMaxSize()) {
+        Text("Review", Modifier.padding(start = 16.dp, top = 16.dp), color = TextMain, fontWeight = FontWeight.Bold, fontSize = 27.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Queue.entries.filter { it != Queue.Email || isSuperAdmin }.forEach { option ->
+                FilterChip(selected = queue == option, onClick = { onQueue(option) },
+                    label = { Text(option.title) }, shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = GoldAccent, selectedLabelColor = ObsidianBg))
+            }
+        }
+        if (queue == Queue.Support || queue == Queue.Waiting) {
+            OutlinedTextField(search, onSearch, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                singleLine = true, shape = RoundedCornerShape(16.dp),
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                placeholder = { Text("People or latest message") })
+        }
+        key(queue) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (statusMsg.isNotBlank()) item { StatusBanner(statusMsg) }
+                if (queue == Queue.Email && isSuperAdmin) {
+                    item { Text("EMAIL CHANGE APPROVALS (${emailRequests.size})", color = SoftGold, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
+                    if (emailRequests.isEmpty()) item { Text("No pending email change requests.", color = TextDim, fontSize = 13.sp) }
+                    else items(emailRequests, key = { it.id }) { req ->
+                        AdminCard {
+                            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("@${req.username}", color = SoftGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("From: ${req.currentEmail}", color = TextDim, fontSize = 11.sp)
+                                Text("To: ${req.requestedEmail}", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { onConfirm(ReviewAction("Approve email change?", "Change @${req.username} from ${req.currentEmail} to ${req.requestedEmail}.") { onReviewEmailRequest(req.id, true) }) }) { Text("Approve", color = EmeraldOk, fontSize = 11.sp) }
+                                    TextButton(onClick = { onConfirm(ReviewAction("Reject email change?", "Decline the request from @${req.username}.") { onReviewEmailRequest(req.id, false) }) }) { Text("Reject", color = CrimsonAlert, fontSize = 11.sp) }
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(6.dp)) }
+                }
+                if (queue == Queue.Support || queue == Queue.Waiting) {
+                    item { Text("${queue.title.uppercase()} (${threads.size})", color = GoldAccent, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
+                    if (threads.isEmpty()) item { Text(when {
+                        search.isNotBlank() -> "No matching conversations."
+                        queue == Queue.Waiting -> "No replies waiting in the loaded inbox."
+                        else -> "No messages yet."
+                    }, color = TextDim, fontSize = 13.sp) }
+                    else items(threads, key = { it.userId }) { th ->
+                        AdminCard {
+                            Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("@${th.username} · " + if (th.lastFromAdmin) "Replied" else "Needs reply", color = if (th.lastFromAdmin) EmeraldOk else SoftGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(th.lastMessage, color = TextMain, fontSize = 12.sp, maxLines = 2)
+                                }
+                                TextButton(onClick = { onOpenSupportThread(th) }) { Text("Reply", color = GoldAccent, fontWeight = FontWeight.SemiBold) }
+                            }
                         }
                     }
                 }
-            }
-            item { Spacer(Modifier.height(6.dp)) }
-        }
-        item { Text("CLIENT SUPPORT INBOX (${supportThreads.size})", color = GoldAccent, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
-        if (supportThreads.isEmpty()) item { Text("No client support messages yet.", color = TextDim, fontSize = 13.sp) }
-        else items(supportThreads, key = { it.userId }) { th ->
-            AdminCard {
-                Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("@${th.username} · ${th.messageCount} msgs", color = SoftGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(th.lastMessage, color = TextMain, fontSize = 12.sp, maxLines = 2)
-                    }
-                    TextButton(onClick = { onOpenSupportThread(th) }) { Text("Reply", color = GoldAccent, fontWeight = FontWeight.SemiBold) }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(6.dp)); Text("USER REPORTS (${reports.size})", color = CrimsonAlert, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
-        if (reports.isEmpty()) item { Text("No open user reports.", color = TextDim, fontSize = 13.sp) }
-        else items(reports, key = { it.id }) { r ->
-            AdminCard {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("@${r.reporterUsername} reported @${r.reportedUsername}", color = TextMain, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text(r.reason.ifBlank { "No reason provided" }, color = TextDim, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onDormantReported(r.reportedId, r.id) }) { Text("Suspend User", color = CrimsonAlert, fontSize = 11.sp) }
-                        TextButton(onClick = { onDismissReport(r.id) }) { Text("Dismiss", color = TextDim, fontSize = 11.sp) }
+                if (queue == Queue.Reports) {
+                    item { Spacer(Modifier.height(6.dp)); Text("USER REPORTS (${reports.size})", color = CrimsonAlert, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
+                    if (reports.isEmpty()) item { Text("No open user reports.", color = TextDim, fontSize = 13.sp) }
+                    else items(reports, key = { it.id }) { r ->
+                        AdminCard {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("@${r.reporterUsername} reported @${r.reportedUsername}", color = TextMain, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(r.reason.ifBlank { "No reason provided" }, color = TextDim, fontSize = 12.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { onConfirm(ReviewAction("Suspend @${r.reportedUsername}?", "Set this account to dormant and close the report.") { onDormantReported(r.reportedId, r.id) }) }) { Text("Suspend User", color = CrimsonAlert, fontSize = 11.sp) }
+                                    TextButton(onClick = { onConfirm(ReviewAction("Dismiss report?", "Close the report from @${r.reporterUsername} about @${r.reportedUsername}.") { onDismissReport(r.id) }) }) { Text("Dismiss", color = TextDim, fontSize = 11.sp) }
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
-        item { Spacer(Modifier.height(6.dp)); Text("ACTIVE MOMENTS (${moments.size})", color = GoldAccent, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
-        if (moments.isEmpty()) item { Text("No active Moments.", color = TextDim, fontSize = 13.sp) }
-        else items(moments, key = { it.id }) { m ->
-            AdminCard {
-                Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("@${m.authorUsername} · ${m.mediaType}", color = SoftGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(m.contentText.ifBlank { "[Photo Moment]" }, color = TextMain, fontSize = 13.sp, maxLines = 2)
+                if (queue == Queue.Moments) {
+                    item { Spacer(Modifier.height(6.dp)); Text("ACTIVE MOMENTS (${moments.size})", color = GoldAccent, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold) }
+                    if (moments.isEmpty()) item { Text("No active Moments.", color = TextDim, fontSize = 13.sp) }
+                    else items(moments, key = { it.id }) { m ->
+                        AdminCard {
+                            Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("@${m.authorUsername} · ${m.mediaType}", color = SoftGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(m.contentText.ifBlank { "[Photo Moment]" }, color = TextMain, fontSize = 13.sp, maxLines = 2)
+                                }
+                                IconButton(onClick = { onConfirm(ReviewAction("Remove Moment?", "Remove this Moment by @${m.authorUsername} from Social.") { onDeleteMoment(m.id) }) }) { Icon(Icons.Default.Delete, "Remove Moment", tint = CrimsonAlert) }
+                            }
+                        }
                     }
-                    IconButton(onClick = { onDeleteMoment(m.id) }) { Icon(Icons.Default.Delete, "Remove Moment", tint = CrimsonAlert) }
                 }
             }
         }
@@ -665,10 +869,17 @@ private fun ModerationTab(
 private fun AdminSupportReplyScreen(
     thread: SupportThreadItem,
     messages: List<SupportMsg>,
+    busy: Boolean,
+    error: String,
+    draft: String,
+    onDraft: (String) -> Unit,
     onBack: () -> Unit,
     onReply: (String) -> Unit
 ) {
-    var draft by remember { mutableStateOf("") }
+    val list = rememberLazyListState()
+    LaunchedEffect(messages.lastOrNull()?.id) {
+        if (messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)
+    }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = TextMain) }
@@ -677,7 +888,9 @@ private fun AdminSupportReplyScreen(
                 Text(thread.displayName, color = SoftGold, fontSize = 11.sp)
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = GoldAccent)
+        if (error.isNotEmpty()) StatusBanner(error)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(messages, key = { it.id }) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.End else Arrangement.Start) {
                     Surface(
@@ -695,10 +908,10 @@ private fun AdminSupportReplyScreen(
             }
         }
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(draft, { draft = it.take(1500) }, modifier = Modifier.weight(1f), placeholder = { Text("Reply to @${thread.username}...", color = TextDim) })
+            OutlinedTextField(draft, { onDraft(it.take(1500)) }, enabled = !busy, maxLines = 4, modifier = Modifier.weight(1f), placeholder = { Text("Reply to @${thread.username}...", color = TextDim) })
             Button(
-                onClick = { if (draft.isNotBlank()) { onReply(draft); draft = "" } },
-                enabled = draft.isNotBlank(),
+                onClick = { onReply(draft) },
+                enabled = draft.isNotBlank() && !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
             ) { Text("Send", fontWeight = FontWeight.Bold) }
         }

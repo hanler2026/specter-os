@@ -47,7 +47,22 @@ jobs:
           SPECTRE_KEY_PASSWORD: ${{ secrets.SPECTRE_KEY_PASSWORD }}
         run: |
           cd spectre-social
-          gradle assembleRelease --no-daemon
+          gradle testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Verify production package and permanent signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="spectre-social/app/build/outputs/apk/release/app-release.apk"
+          expected="6f01686810bfe182608f5a8b56be4f587439458a2a111928ee08cf2c666a07ef"
+          actual=$("$tools/apksigner" verify --print-certs "$apk" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Signing certificate differs from the installed release line."
+            exit 1
+          fi
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/spectre-package.txt"
+          grep -F "package: name='com.spectreos.social' " "$RUNNER_TEMP/spectre-package.txt"
 
       - name: Upload Signed Spectre Social APK Artifact
         uses: actions/upload-artifact@v4
@@ -75,6 +90,7 @@ jobs:
             gh release upload "$TAG" "$RUNNER_TEMP/spectre-social-${TAG}.apk" --clobber
           else
             gh release create "$TAG" "$RUNNER_TEMP/spectre-social-${TAG}.apk" \
+              --target "$GITHUB_SHA" --latest \
               --title "Spectre Social ${TAG}" \
-              --notes "Signed Spectre Social ${VER} release APK. Install or update directly from Spectre Social Settings -> Check updates."
+              --notes "Spectre Social ${VER} adds inbox filters, text drafts, connection search, My Moments and improved support messaging."
           fi

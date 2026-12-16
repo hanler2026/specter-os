@@ -23,6 +23,9 @@ Apply the scripts in this order when creating a fresh database:
 13. `012_spectre_admin_suite.sql`
 14. `013_spectre_notifications_support_admin_updates.sql`
 15. `014_spectre_security_privacy_requests.sql`
+16. `015_latest_support_messages.sql`
+
+Migration 015 was applied through the Management API on 16 December 2026 after comparing the live function bodies with migration 013. It keeps the latest 100 Social or 150 Admin messages per thread, in chronological order. Both previews can use the prior RPCs. On staging with 151 sequential messages, check that Social sees 52–151 and Admin sees 2–151. Check empty and short threads too. The live function bodies and grants were verified after deployment.
 
 The two `002_` files predate a unified migration-numbering convention. Keep the
 order above for a new project; do not infer order by filename alone.

@@ -27,6 +27,7 @@ import com.spectreos.social.data.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,6 +43,11 @@ data class ActiveGhostMedia(
 data class SocialUiState(
     val signedIn: Boolean = false,
     val loading: Boolean = false,
+    val drafts: Map<String, ChatDraft> = emptyMap(),
+    val supportDraft: String = "",
+    val supportSending: Boolean = false,
+    val supportLoading: Boolean = false,
+    val supportError: String? = null,
     val sendingMessage: Boolean = false,
     val statusMessage: String = "",
     val profile: UserProfile? = null,
@@ -105,6 +111,8 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         )
     )
     val state: StateFlow<SocialUiState> = _state.asStateFlow()
+    private var supportJob: Job? = null
+    private var refreshJob: Job? = null
     private var searchJob: Job? = null
     private var usernameCheckJob: Job? = null
     private var peerTypingJob: Job? = null
@@ -147,7 +155,11 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(loading = true, statusMessage = "")
             val res = repo.signIn(email, password)
             res.onSuccess { prof ->
-                _state.value = _state.value.copy(signedIn = true, loading = false, profile = prof, statusMessage = "")
+                _state.value = _state.value.copy(
+                    signedIn = true, loading = false, profile = prof, statusMessage = "",
+                    lockedConversationIds = repo.lockedConversationIds(), hasChatLockPin = repo.hasChatLockPin(),
+                    appPrefs = repo.loadAppPrefs()
+                )
                 refreshAll()
                 startPresenceHeartbeat()
             }.onFailure { err ->
@@ -180,7 +192,11 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(loading = true, statusMessage = "")
             val res = repo.signUp(email, password, username, displayName)
             res.onSuccess { prof ->
-                _state.value = _state.value.copy(signedIn = true, loading = false, profile = prof, statusMessage = "")
+                _state.value = _state.value.copy(
+                    signedIn = true, loading = false, profile = prof, statusMessage = "",
+                    lockedConversationIds = repo.lockedConversationIds(), hasChatLockPin = repo.hasChatLockPin(),
+                    appPrefs = repo.loadAppPrefs()
+                )
                 refreshAll()
                 startPresenceHeartbeat()
             }.onFailure { err ->
@@ -190,6 +206,7 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun signOut() {
+        viewModelScope.coroutineContext.cancelChildren()
         presenceJob?.cancel()
         peerPresenceJob?.cancel()
         peerTypingJob?.cancel()
@@ -223,7 +240,8 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshAll() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             val prof = repo.fetchMyProfile()
             val convs = repo.fetchConversations()
             val moments = repo.fetchMoments()
@@ -268,11 +286,11 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun startChatWith(peer: UserProfile, privateMode: Boolean) {
+    fun startChatWith(peer: UserProfile, privateMode: Boolean, onOpen: (ConversationItem) -> Unit) {
         viewModelScope.launch {
             val res = repo.startDirectChat(peer, privateMode)
             res.onSuccess { conv ->
-                openConversation(conv)
+                onOpen(conv)
                 refreshAll()
             }.onFailure { err ->
                 _state.value = _state.value.copy(statusMessage = err.message ?: "Could not open chat")
@@ -313,6 +331,7 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.value = _state.value.copy(
             activeConversation = conv,
+            conversations = _state.value.conversations.map { if (it.id == conv.id) it.copy(markedUnread = false) else it },
             disappearingSeconds = conv.defaultExpirySeconds,
             messages = repo.cachedMessages(conv.id),
             statusMessage = "",
@@ -372,7 +391,12 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
                 if (latest != null && latest.id != prevLastId && latest.senderId != _state.value.profile?.id && !repo.isChatMuted(convId)) {
                     notifier.playReceiveSound()
                     val title = _state.value.activeConversation?.title ?: "Spectre Social"
-                    notifier.showSystemNotification(title, if (latest.viewOnce) "Ghost Mode media" else latest.body)
+                    val preview = when {
+                        convId in _state.value.lockedConversationIds -> "New message"
+                        latest.viewOnce -> "Ghost Mode media"
+                        else -> latest.body
+                    }
+                    notifier.showSystemNotification(title, preview)
                 }
                 _state.value = _state.value.copy(
                     messages = updated,
@@ -420,20 +444,44 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTyping(isTyping: Boolean) { realtimeSubscription?.sendTyping(isTyping) }
 
-    fun sendMessage(text: String, replyToId: String? = null, scheduledForIso: String? = null) {
-        val conv = _state.value.activeConversation ?: return
-        if (text.isBlank()) return
+    fun updateDraft(id: String, draft: ChatDraft) {
+        _state.value = _state.value.copy(drafts = _state.value.drafts.withDraft(id, draft))
+    }
+
+    fun sendMessage() {
+        val state = _state.value
+        val conv = state.activeConversation ?: return
+        val draft = state.drafts[conv.id] ?: return
+        if (draft.text.isBlank() || state.sendingMessage) return
+        if (draft.scheduledAt != null && !Instant.parse(draft.scheduledAt).isAfter(Instant.now())) {
+            _state.value = state.copy(statusMessage = "Choose a future time or clear the schedule.")
+            return
+        }
         realtimeSubscription?.sendTyping(false)
+        _state.value = state.copy(sendingMessage = true, statusMessage = "")
         viewModelScope.launch {
-            _state.value = _state.value.copy(sendingMessage = true, statusMessage = "")
-            val result = repo.sendMessage(conv.id, text, _state.value.disappearingSeconds, replyToId, scheduledForIso)
+            val result = repo.sendMessage(conv.id, draft.text, state.disappearingSeconds, draft.replyId, draft.scheduledAt)
+            val here = _state.value.activeConversation?.id == conv.id
             _state.value = _state.value.copy(
                 sendingMessage = false,
-                statusMessage = result.exceptionOrNull()?.message ?: if (scheduledForIso != null) "Message scheduled." else ""
+                statusMessage = when {
+                    !here -> _state.value.statusMessage
+                    result.isFailure -> "Could not confirm delivery. Check the chat before retrying."
+                    draft.scheduledAt != null -> "Message scheduled."
+                    else -> ""
+                }
             )
             if (result.isSuccess) {
+                if (_state.value.drafts[conv.id] == draft) updateDraft(conv.id, ChatDraft())
                 notifier.playSendSound()
-                refreshMessages(conv.id)
+                if (here) refreshMessages(conv.id)
+                if (draft.scheduledAt == null) {
+                    val chats = _state.value.conversations
+                    val updated = chats.firstOrNull { it.id == conv.id }?.copy(lastMessage = draft.text.trim())
+                    if (updated != null) {
+                        _state.value = _state.value.copy(conversations = listOf(updated) + chats.filterNot { it.id == conv.id })
+                    }
+                }
             }
         }
     }
@@ -516,13 +564,19 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun editMessage(messageId: String, newText: String) {
-        if (newText.isBlank()) return
+    fun editMessage(messageId: String, newText: String, onSaved: () -> Unit) {
+        if (newText.isBlank() || _state.value.sendingMessage) return
         val convId = _state.value.activeConversation?.id ?: return
         viewModelScope.launch {
+            _state.value = _state.value.copy(sendingMessage = true)
             val result = repo.editMessage(messageId, newText)
+            _state.value = _state.value.copy(sendingMessage = false)
+            if (_state.value.activeConversation?.id != convId) return@launch
             _state.value = _state.value.copy(statusMessage = result.exceptionOrNull()?.message ?: "Message updated.")
-            if (result.isSuccess) refreshMessages(convId)
+            if (result.isSuccess) {
+                onSaved()
+                refreshMessages(convId)
+            }
         }
     }
 
@@ -602,6 +656,7 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
             val res = repo.deleteConversationForMe(conv.id)
             _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Chat deleted.")
             if (res.isSuccess) {
+                updateDraft(conv.id, ChatDraft())
                 if (_state.value.activeConversation?.id == conv.id) closeConversation()
                 refreshAll()
             }
@@ -911,20 +966,36 @@ class SpectreSocialViewModel(app: Application) : AndroidViewModel(app) {
     fun setChatVibrate(convId: String, vibrate: Boolean) { repo.setChatVibrate(convId, vibrate) }
 
     fun loadSupportMessages() {
-        viewModelScope.launch {
-            repo.fetchMySupportMessages().onSuccess { _state.value = _state.value.copy(supportMessages = it) }
+        supportJob?.cancel()
+        supportJob = viewModelScope.launch {
+            _state.value = _state.value.copy(supportLoading = true, supportError = null)
+            val result = repo.fetchMySupportMessages()
+            _state.value = _state.value.copy(
+                supportLoading = false,
+                supportMessages = result.getOrNull() ?: _state.value.supportMessages,
+                supportError = if (result.isFailure) "Could not refresh support. Try again." else null
+            )
         }
     }
 
-    fun sendSupportMessage(body: String) {
-        if (body.isBlank()) return
+    fun updateSupportDraft(value: String) {
+        _state.value = _state.value.copy(supportDraft = value.take(1500))
+    }
+
+    fun sendSupportMessage() {
+        val body = _state.value.supportDraft
+        if (body.isBlank() || _state.value.supportSending) return
+        _state.value = _state.value.copy(supportSending = true, supportError = null)
         viewModelScope.launch {
             val res = repo.sendSupportMessage(body)
+            _state.value = _state.value.copy(
+                supportSending = false,
+                supportDraft = if (res.isSuccess) "" else body,
+                supportError = if (res.isFailure) "Delivery unconfirmed. Refresh before retrying." else null
+            )
             if (res.isSuccess) {
                 notifier.playSendSound()
                 loadSupportMessages()
-            } else {
-                _state.value = _state.value.copy(statusMessage = res.exceptionOrNull()?.message ?: "Could not send message.")
             }
         }
     }

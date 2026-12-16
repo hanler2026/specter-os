@@ -895,12 +895,19 @@ fun MomentActivityScreen(
 
 @Composable
 fun SupportChatScreen(
-    messages: List<SupportMessageItem>,
+    state: SocialUiState,
+    onDraft: (String) -> Unit,
+    onRefresh: () -> Unit,
     onBack: () -> Unit,
-    onSend: (String) -> Unit
+    onSend: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    var draft by remember { mutableStateOf("") }
+    val messages = state.supportMessages
+    val draft = state.supportDraft
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(messages.lastOrNull()?.id) {
+        if (messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)
+    }
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A130A), Color(0xFF0C0D12), MatteBlack))).imePadding()) {
         Row(
             Modifier.fillMaxWidth().background(Color(0xE80A0B0F)).padding(horizontal = 8.dp, vertical = 10.dp),
@@ -909,10 +916,16 @@ fun SupportChatScreen(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
             Column {
                 Text("Spectre Support", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("Direct line to the Spectre Admin team", color = SoftGold, fontSize = 11.sp)
+                Text("Messages with the team", color = SoftGold, fontSize = 11.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onRefresh, enabled = !state.supportLoading && !state.supportSending) {
+                Icon(Icons.Default.Refresh, "Refresh support", tint = MetallicGold)
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.supportLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MetallicGold)
+        state.supportError?.let { Text(it, Modifier.padding(12.dp), color = SoftGold) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (messages.isEmpty()) {
                 item {
                     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color(0xCC14161D)) {
@@ -939,14 +952,14 @@ fun SupportChatScreen(
         }
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = draft, onValueChange = { draft = it.take(1500) },
+                value = draft, onValueChange = onDraft, enabled = !state.supportSending,
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Write to Spectre Support...", color = TextMuted) },
                 maxLines = 3
             )
             Button(
-                onClick = { if (draft.isNotBlank()) { onSend(draft); draft = "" } },
-                enabled = draft.isNotBlank(),
+                onClick = onSend,
+                enabled = draft.isNotBlank() && !state.supportSending && !state.supportLoading,
                 colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = MatteBlack)
             ) { Text("Send", fontWeight = FontWeight.SemiBold) }
         }

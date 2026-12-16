@@ -44,22 +44,30 @@ jobs:
           SPECTRE_KEY_PASSWORD: ${{ secrets.SPECTRE_KEY_PASSWORD }}
         run: |
           cd spectre-admin
-          gradle assembleRelease --no-daemon
+          gradle testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Upload Signed Spectre Admin APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: spectre-admin-apk
-          path: spectre-admin/app/build/outputs/apk/release/*.apk
-          retention-days: 14
+      - name: Verify production package and permanent signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="spectre-admin/app/build/outputs/apk/release/app-release.apk"
+          expected="6f01686810bfe182608f5a8b56be4f587439458a2a111928ee08cf2c666a07ef"
+          actual=$("$tools/apksigner" verify --print-certs "$apk" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Signing certificate differs from the installed release line."
+            exit 1
+          fi
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/spectre-package.txt"
+          grep -F "package: name='com.spectreos.admin' " "$RUNNER_TEMP/spectre-package.txt"
 
       - name: Publish Privately to Admin-Only Spectre Cloud Storage
         env:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
-            echo "Skipping private bucket upload (SUPABASE_SERVICE_ROLE_KEY not configured)."
-            exit 0
+            echo "::error::Private publishing needs SUPABASE_SERVICE_ROLE_KEY."
+            exit 1
           fi
           VER_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' spectre-admin/app/build.gradle.kts)
           VER_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' spectre-admin/app/build.gradle.kts)
@@ -79,4 +87,4 @@ jobs:
             -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
             -H "Content-Type: application/json" \
             -H "Prefer: resolution=merge-duplicates" \
-            -d "{\"version_name\":\"${VER_NAME}\",\"version_code\":${VER_CODE},\"storage_path\":\"${OBJ_PATH}\",\"release_notes\":\"Signed private Spectre Admin v${VER_NAME} release.\"}"
+            -d "{\"version_name\":\"${VER_NAME}\",\"version_code\":${VER_CODE},\"storage_path\":\"${OBJ_PATH}\",\"release_notes\":\"Spectre Admin v${VER_NAME} adds a review dashboard, reply queues, support drafts and moderation confirmations.\"}"
