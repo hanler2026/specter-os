@@ -8,7 +8,7 @@ namespace SpectreSocial.Services;
 
 public sealed class SpectreWindowsUpdater
 {
-    public const string CurrentVersion = "2.0.0";
+    public const string CurrentVersion = "2.1.0";
     private const string LatestReleaseApi = "https://api.github.com/repos/hanler2026/specter-os/releases/latest";
     private const string ReleasesPage = "https://github.com/hanler2026/specter-os/releases";
 

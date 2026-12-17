@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Spectre Social"
+        Icon="pack://application:,,,/Assets/spectre_app.ico"
         Width="1360" Height="840"
         MinWidth="1020" MinHeight="660"
         WindowStartupLocation="CenterScreen"
@@ -35,6 +36,7 @@
             </StackPanel>
             <TextBlock x:Name="StatusBanner" Grid.Column="1" Foreground="{StaticResource GoldBrush}" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button x:Name="TopSettingsBtn" Content="Settings" Width="68" Height="42" Background="Transparent" Foreground="{StaticResource GoldBrush}" BorderThickness="0" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand" Click="NavSettings_Click"/>
                 <Button x:Name="ThemeQuickBtn" Content="Theme" Width="62" Height="42" Background="Transparent" Foreground="{StaticResource TextMuted}" BorderThickness="0" FontSize="11" Cursor="Hand" Click="ThemeQuickBtn_Click"/>
                 <Button Content="—" Width="44" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="MinBtn_Click"/>
                 <Button Content="□" Width="44" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="MaxBtn_Click"/>
@@ -77,7 +79,8 @@
                         <TextBlock Text="DISPLAY NAME" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
                         <TextBox x:Name="RegDisplayBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,10"/>
                         <TextBlock Text="USERNAME (lowercase, . or _)" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
-                        <TextBox x:Name="RegUserBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,10"/>
+                        <TextBox x:Name="RegUserBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,4" TextChanged="RegUserBox_TextChanged"/>
+                        <TextBlock x:Name="UsernameAvailText" Text="" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="2,0,0,8" Visibility="Collapsed"/>
                         <TextBlock Text="EMAIL ADDRESS" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
                         <TextBox x:Name="RegEmailBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,10"/>
                         <TextBlock Text="PASSWORD (min 6 chars)" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
@@ -122,6 +125,7 @@
                     <StackPanel>
                         <Button x:Name="NavChats" Content="Chats" Style="{StaticResource RailButton}" Click="NavChats_Click"/>
                         <Button x:Name="NavMoments" Content="Moments" Style="{StaticResource RailButton}" Click="NavMoments_Click"/>
+                        <Button x:Name="NavCalls" Content="Calls" Style="{StaticResource RailButton}" Click="NavCalls_Click"/>
                         <Button x:Name="NavPeople" Content="People" Style="{StaticResource RailButton}" Click="NavPeople_Click"/>
                         <Button x:Name="NavAlerts" Content="Alerts" Style="{StaticResource RailButton}" Click="NavAlerts_Click"/>
                     </StackPanel>
@@ -243,7 +247,7 @@
                                 <Button x:Name="VoiceRecBtn" Grid.Column="1" Content="Voice" Style="{StaticResource GlassButton}" Margin="0,0,6,0" ToolTip="Record voice note" Click="VoiceRecBtn_Click"/>
                                 <Button x:Name="GhostToggleBtn" Grid.Column="2" Content="Ghost: OFF" Style="{StaticResource GlassButton}" Margin="0,0,6,0" ToolTip="Send next attachment in Ghost Mode (one-time view)" Click="GhostToggleBtn_Click"/>
                                 <Button x:Name="ScheduleMsgBtn" Grid.Column="3" Content="Schedule" Style="{StaticResource GlassButton}" Margin="0,0,8,0" ToolTip="Schedule message for later" Click="ScheduleMsgBtn_Click"/>
-                                <TextBox x:Name="MessageInputBox" Grid.Column="4" Style="{StaticResource SpectreInput}" Margin="0,0,8,0" AcceptsReturn="False" KeyDown="MessageInputBox_KeyDown"/>
+                                <TextBox x:Name="MessageInputBox" Grid.Column="4" Style="{StaticResource SpectreInput}" Margin="0,0,8,0" AcceptsReturn="False" KeyDown="MessageInputBox_KeyDown" TextChanged="MessageInputBox_TextChanged"/>
                                 <Button Grid.Column="5" Content="Send" Style="{StaticResource GoldButton}" Padding="20,9" Click="SendMsgBtn_Click"/>
                             </Grid>
                         </Border>
@@ -270,6 +274,16 @@
                         </ScrollViewer>
                     </Grid>
 
+                    <!-- CALLS WORKSPACE (COMING SOON) -->
+                    <StackPanel x:Name="CallsWorkspace" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" MaxWidth="480">
+                        <Border Width="86" Height="86" CornerRadius="43" Background="#22F5B027" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1.5" HorizontalAlignment="Center" Margin="0,0,0,16">
+                            <Image Source="pack://application:,,,/Assets/spectre_logo.png" Width="48" Height="48"/>
+                        </Border>
+                        <TextBlock Text="SPECTRE VOICE &amp; VIDEO CALLS" Foreground="{StaticResource GoldBrush}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <TextBlock Text="COMING SOON" Foreground="{StaticResource TextMain}" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,12"/>
+                        <TextBlock Text="End-to-end encrypted HD voice calls, desktop screen sharing, video conferences, and call history synced across Windows and Android are in active development." Foreground="{StaticResource TextMuted}" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"/>
+                    </StackPanel>
+
                     <!-- SUPPORT WORKSPACE -->
                     <Grid x:Name="SupportWorkspace" Visibility="Collapsed">
                         <Grid.RowDefinitions>
@@ -295,6 +309,19 @@
                     </Grid>
                 </Grid>
             </Border>
+        </Grid>
+
+        <!-- ANIMATED SPLASH SCREEN OVERLAY -->
+        <Grid x:Name="SplashOverlay" Grid.RowSpan="3" Background="#06070A" Visibility="Visible">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <Border Width="118" Height="118" CornerRadius="59" Background="#16F5B027" BorderBrush="#66F5B027" BorderThickness="1.5" HorizontalAlignment="Center" Margin="0,0,0,22">
+                    <Image Source="pack://application:,,,/Assets/spectre_logo.png" Width="86" Height="86"/>
+                </Border>
+                <TextBlock Text="SPECTRE SOCIAL" Foreground="#F5B027" FontSize="28" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Text="LIMITLESS BY DESIGN" Foreground="#8C95A8" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,26"/>
+                <ProgressBar x:Name="SplashProgress" Width="220" Height="4" IsIndeterminate="True" Background="#1C202E" Foreground="#F5B027" BorderThickness="0"/>
+                <TextBlock x:Name="SplashStatusText" Text="Initializing Spectre Cloud..." Foreground="#8C95A8" FontSize="11.5" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+            </StackPanel>
         </Grid>
     </Grid>
 </Window>

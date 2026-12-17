@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Media;
@@ -5,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -20,6 +22,14 @@ public partial class MainWindow : Window
     private readonly WindowsAudioService _audio = new();
     private readonly DispatcherTimer _syncTimer = new();
     private readonly DispatcherTimer _recTimer = new();
+    private readonly DispatcherTimer _typingClearTimer = new();
+    private SpectreRealtimeClient? _realtime;
+
+    private static readonly ConcurrentDictionary<string, BitmapImage> ImageCache = new();
+    private readonly Dictionary<string, string> _chatDrafts = new();
+    private string _lastConversationsFingerprint = "";
+    private bool _peerIsTyping;
+    private CancellationTokenSource? _usernameCheckCts;
 
     private UserProfile? _me;
     private List<ConversationItem> _conversations = new();
@@ -57,8 +67,16 @@ public partial class MainWindow : Window
         InitializeComponent();
         ApplyTheme(_cloud.Prefs.LightTheme);
 
-        _syncTimer.Interval = TimeSpan.FromSeconds(4);
+        _syncTimer.Interval = TimeSpan.FromSeconds(10);
         _syncTimer.Tick += async (_, _) => await BackgroundSyncAsync();
+
+        _typingClearTimer.Interval = TimeSpan.FromSeconds(4);
+        _typingClearTimer.Tick += (_, _) =>
+        {
+            _typingClearTimer.Stop();
+            _peerIsTyping = false;
+            _ = RefreshActivePeerPresenceAsync();
+        };
 
         _recTimer.Interval = TimeSpan.FromMilliseconds(350);
         _recTimer.Tick += (_, _) =>
@@ -71,7 +89,7 @@ public partial class MainWindow : Window
         };
 
         Loaded += async (_, _) => await BootstrapAsync();
-        Closed += (_, _) => _audio.Dispose();
+        Closed += (_, _) => { _realtime?.Dispose(); _audio.Dispose(); };
     }
 
     // ─────────────────────────── WINDOW CHROME & SHORTCUTS ───────────────────────────
@@ -149,19 +167,88 @@ public partial class MainWindow : Window
 
         if (!_cloud.IsSignedIn)
         {
+            SplashStatusText.Text = "Ready";
+            await Task.Delay(650);
             ShowAuthOverlay();
+            FadeOutSplash();
             return;
         }
+
+        // Instant disk-cached load (< 50ms) so UI opens immediately without waiting for network!
+        var cachedProfile = _cloud.ReadCache<UserProfile>("profile");
+        var cachedConvs = _cloud.ReadCache<List<ConversationItem>>("conversations");
+        var cachedMoments = _cloud.ReadCache<List<MomentItem>>("moments");
+        var cachedConns = _cloud.ReadCache<List<UserProfile>>("connections");
+        if (cachedConvs != null) _conversations = cachedConvs;
+        if (cachedMoments != null) _moments = cachedMoments;
+        if (cachedConns != null) _connections = cachedConns;
+
+        if (cachedProfile != null)
+        {
+            _me = cachedProfile;
+            SplashStatusText.Text = $"Welcome back, @{_me.Username}";
+            await Task.Delay(550);
+            EnterAuthenticatedShell();
+            FadeOutSplash();
+            // Refresh profile silently in background
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var fresh = await _cloud.FetchMyProfileAsync();
+                    Dispatcher.Invoke(() => { _me = fresh; if (_me.AccountStatus == "dormant") EnterAuthenticatedShell(); });
+                }
+                catch { }
+            });
+            return;
+        }
+
         try
         {
+            SplashStatusText.Text = "Connecting to Spectre Cloud...";
             _me = await _cloud.FetchMyProfileAsync();
             EnterAuthenticatedShell();
+            FadeOutSplash();
         }
         catch
         {
             _cloud.SignOut();
             ShowAuthOverlay();
+            FadeOutSplash();
         }
+    }
+
+    private void FadeOutSplash()
+    {
+        var anim = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(320));
+        anim.Completed += (_, _) => SplashOverlay.Visibility = Visibility.Collapsed;
+        SplashOverlay.BeginAnimation(OpacityProperty, anim);
+    }
+
+    private async void RegUserBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var raw = RegUserBox.Text.Trim();
+        var clean = SpectreCloudClient.NormalizeUsername(raw);
+        if (clean.Length < 3)
+        {
+            UsernameAvailText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _usernameCheckCts?.Cancel();
+        _usernameCheckCts = new CancellationTokenSource();
+        var ct = _usernameCheckCts.Token;
+        try
+        {
+            await Task.Delay(350, ct);
+            var avail = await _cloud.CheckUsernameAvailableAsync(clean);
+            if (ct.IsCancellationRequested) return;
+            UsernameAvailText.Text = avail ? $"@{clean} is available" : $"@{clean} is already taken";
+            UsernameAvailText.Foreground = avail
+                ? (Brush)Application.Current.Resources["OnlineGreen"]
+                : (Brush)Application.Current.Resources["DangerRed"];
+            UsernameAvailText.Visibility = Visibility.Visible;
+        }
+        catch { }
     }
 
     private async Task CheckForUpdatesSilentlyAsync()
@@ -323,6 +410,7 @@ public partial class MainWindow : Window
 
     private void NavChats_Click(object sender, RoutedEventArgs e) => SelectTab("chats");
     private void NavMoments_Click(object sender, RoutedEventArgs e) => SelectTab("moments");
+    private void NavCalls_Click(object sender, RoutedEventArgs e) => SelectTab("calls");
     private void NavPeople_Click(object sender, RoutedEventArgs e) => SelectTab("people");
     private void NavAlerts_Click(object sender, RoutedEventArgs e) => SelectTab("alerts");
     private void NavSupport_Click(object sender, RoutedEventArgs e) => SelectTab("support");
@@ -344,7 +432,7 @@ public partial class MainWindow : Window
 
         foreach (var (btn, key) in new[]
         {
-            (NavChats, "chats"), (NavMoments, "moments"), (NavPeople, "people"),
+            (NavChats, "chats"), (NavMoments, "moments"), (NavCalls, "calls"), (NavPeople, "people"),
             (NavAlerts, "alerts"), (NavSupport, "support"), (NavSettings, "settings"), (NavProfile, "profile")
         })
         {
@@ -353,8 +441,8 @@ public partial class MainWindow : Window
             btn.Background = active ? dim : Brushes.Transparent;
         }
 
-        // Collapse middle pane on full-width Settings / Support views
-        var hideMiddle = tab is "settings" or "support";
+        // Collapse middle pane on full-width Settings / Support / Calls views
+        var hideMiddle = tab is "settings" or "support" or "calls";
         MiddlePaneCol.Width = hideMiddle ? new GridLength(0) : new GridLength(340);
         MiddlePane.Visibility = hideMiddle ? Visibility.Collapsed : Visibility.Visible;
         ChatFilterBar.Visibility = tab == "chats" ? Visibility.Visible : Visibility.Collapsed;
@@ -362,6 +450,7 @@ public partial class MainWindow : Window
         EmptyWorkspace.Visibility = Visibility.Collapsed;
         ChatWorkspace.Visibility = Visibility.Collapsed;
         MomentsWorkspace.Visibility = Visibility.Collapsed;
+        CallsWorkspace.Visibility = Visibility.Collapsed;
         SettingsWorkspace.Visibility = Visibility.Collapsed;
         SupportWorkspace.Visibility = Visibility.Collapsed;
 
@@ -402,6 +491,10 @@ public partial class MainWindow : Window
             RenderMiddleList();
             if (_activeConv != null) ChatWorkspace.Visibility = Visibility.Visible;
             else EmptyWorkspace.Visibility = Visibility.Visible;
+        }
+        else if (tab == "calls")
+        {
+            CallsWorkspace.Visibility = Visibility.Visible;
         }
         else if (tab == "settings")
         {
@@ -492,6 +585,10 @@ public partial class MainWindow : Window
             _supportMessages = suppTask.Result;
             _blockedUsers = blkTask.Result;
 
+            _cloud.WriteCache("conversations", _conversations);
+            _cloud.WriteCache("connections", _connections);
+            _lastConversationsFingerprint = ComputeConversationsFingerprint(_conversations);
+
             var unreadAlerts = _notifications.Count(n => !n.IsRead) + _requests.Count;
             NavAlerts.Content = unreadAlerts > 0 ? $"Alerts ({unreadAlerts})" : "Alerts";
 
@@ -502,42 +599,66 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    private static string ComputeConversationsFingerprint(List<ConversationItem> list) =>
+        string.Join("|", list.Select(c => $"{c.Id}:{c.LastMessageAt}:{c.UnreadCount}:{c.IsUnread}:{c.IsPinned}:{c.IsArchived}:{c.IsRestricted}"));
+
     private async Task BackgroundSyncAsync()
     {
         if (_syncBusy || !_cloud.IsSignedIn) return;
         _syncBusy = true;
         try
         {
-            _conversations = await _cloud.FetchConversationsAsync();
-            if (_activeTab == "chats") RenderMiddleList();
+            var latestConvs = await _cloud.FetchConversationsAsync();
+            var fp = ComputeConversationsFingerprint(latestConvs);
+            if (fp != _lastConversationsFingerprint)
+            {
+                _conversations = latestConvs;
+                _lastConversationsFingerprint = fp;
+                _cloud.WriteCache("conversations", _conversations);
+                if (_activeTab == "chats") RenderMiddleList();
+            }
 
             if (_activeConv != null)
             {
-                var msgs = await _cloud.FetchMessagesAsync(_activeConv.Id);
-                var newestId = msgs.LastOrDefault()?.Id;
-                if (msgs.Count != _activeMessages.Count || newestId != _lastSeenMsgId)
-                {
-                    var incoming = msgs.LastOrDefault();
-                    if (_lastSeenMsgId != null && incoming != null && incoming.Id != _lastSeenMsgId && incoming.SenderId != _cloud.CurrentUserId)
-                    {
-                        if (_cloud.Prefs.SoundEffects && !_cloud.IsConversationMuted(_activeConv.Id))
-                            SystemSounds.Asterisk.Play();
-                    }
-                    _activeMessages = msgs;
-                    _lastSeenMsgId = newestId;
-                    _peerReadCursor = await _cloud.MarkConversationReadAndGetPeerCursorAsync(_activeConv.Id);
-                    if (_activeTab == "chats") RenderMessages();
-                }
-                await RefreshActivePeerPresenceAsync();
+                await RefreshActiveConversationSilentAsync(_activeConv.Id);
             }
             if (_activeTab == "support")
             {
-                _supportMessages = await _cloud.FetchSupportMessagesAsync();
-                RenderSupportMessages();
+                var sup = await _cloud.FetchSupportMessagesAsync();
+                if (sup.Count != _supportMessages.Count)
+                {
+                    _supportMessages = sup;
+                    RenderSupportMessages();
+                }
             }
         }
         catch { }
         finally { _syncBusy = false; }
+    }
+
+    private async Task RefreshActiveConversationSilentAsync(string convId)
+    {
+        try
+        {
+            var msgs = await _cloud.FetchMessagesAsync(convId);
+            if (_activeConv?.Id != convId) return;
+            var newestId = msgs.LastOrDefault()?.Id;
+            if (msgs.Count != _activeMessages.Count || newestId != _lastSeenMsgId)
+            {
+                var incoming = msgs.LastOrDefault();
+                if (_lastSeenMsgId != null && incoming != null && incoming.Id != _lastSeenMsgId && incoming.SenderId != _cloud.CurrentUserId)
+                {
+                    if (_cloud.Prefs.SoundEffects && !_cloud.IsConversationMuted(convId))
+                        SystemSounds.Asterisk.Play();
+                }
+                _activeMessages = msgs;
+                _lastSeenMsgId = newestId;
+                _cloud.WriteCache($"msgs_{convId}", msgs);
+                _peerReadCursor = await _cloud.MarkConversationReadAndGetPeerCursorAsync(convId);
+                if (_activeTab == "chats") RenderMessages();
+            }
+        }
+        catch { }
     }
 
     // ─────────────────────────── MIDDLE LIST PANE ───────────────────────────
@@ -850,24 +971,84 @@ public partial class MainWindow : Window
 
     private async Task OpenConversationAsync(ConversationItem conv)
     {
+        // Save current chat's unsent draft before switching
+        if (_activeConv != null)
+            _chatDrafts[_activeConv.Id] = MessageInputBox.Text;
+
+        _realtime?.Dispose();
+        _realtime = null;
+        _peerIsTyping = false;
+
         _activeConv = conv;
         ExitSelectMode();
         ClearComposerContext();
+        MessageInputBox.Text = _chatDrafts.TryGetValue(conv.Id, out var draft) ? draft : "";
+
         EmptyWorkspace.Visibility = Visibility.Collapsed;
         ChatWorkspace.Visibility = Visibility.Visible;
         ChatPeerTitle.Text = conv.IsGroup ? $"{conv.Title} (Group)" : conv.Title;
         ChatPeerSub.Text = !string.IsNullOrWhiteSpace(conv.PeerUsername) ? $"@{conv.PeerUsername}" : "Spectre Encrypted Thread";
         UpdateChatTimerBadge();
         ApplyChatWallpaper(conv.Id);
-
         RenderMiddleList();
+
+        // INSTANT disk-cached messages so switching chats feels 0ms!
+        var cachedMsgs = _cloud.ReadCache<List<ChatMessage>>($"msgs_{conv.Id}");
+        if (cachedMsgs != null && cachedMsgs.Count > 0)
+        {
+            _activeMessages = cachedMsgs;
+            _lastSeenMsgId = _activeMessages.LastOrDefault()?.Id;
+            RenderMessages();
+        }
+        else
+        {
+            MessagesPanel.Children.Clear();
+        }
+
+        // Subscribe to LIVE WebSocket Realtime for instant messages, read receipts & typing!
+        if (!string.IsNullOrWhiteSpace(_cloud.CurrentUserId))
+        {
+            _realtime = new SpectreRealtimeClient(
+                conv.Id,
+                _cloud.CurrentUserId,
+                () => _cloud.AccessToken,
+                onMessageChange: () => Dispatcher.InvokeAsync(() => _ = RefreshActiveConversationSilentAsync(conv.Id)),
+                onReadStateChange: () => Dispatcher.InvokeAsync(async () =>
+                {
+                    if (_activeConv?.Id != conv.Id) return;
+                    _peerReadCursor = await _cloud.MarkConversationReadAndGetPeerCursorAsync(conv.Id);
+                    RenderMessages();
+                }),
+                onTyping: (remoteUid, typing) => Dispatcher.Invoke(() =>
+                {
+                    if (_activeConv?.Id != conv.Id) return;
+                    _peerIsTyping = typing;
+                    if (typing)
+                    {
+                        ChatPeerSub.Text = $"@{conv.PeerUsername}  |  typing...";
+                        _typingClearTimer.Stop();
+                        _typingClearTimer.Start();
+                    }
+                    else
+                    {
+                        _ = RefreshActivePeerPresenceAsync();
+                    }
+                }));
+        }
+
+        // Fetch fresh messages + read cursor + presence in parallel
         try
         {
-            _activeMessages = await _cloud.FetchMessagesAsync(conv.Id);
+            var tMsgs = _cloud.FetchMessagesAsync(conv.Id);
+            var tRead = _cloud.MarkConversationReadAndGetPeerCursorAsync(conv.Id);
+            var tPres = RefreshActivePeerPresenceAsync();
+            await Task.WhenAll(tMsgs, tRead, tPres);
+            if (_activeConv?.Id != conv.Id) return;
+            _activeMessages = tMsgs.Result;
             _lastSeenMsgId = _activeMessages.LastOrDefault()?.Id;
-            _peerReadCursor = await _cloud.MarkConversationReadAndGetPeerCursorAsync(conv.Id);
+            _peerReadCursor = tRead.Result;
+            _cloud.WriteCache($"msgs_{conv.Id}", _activeMessages);
             RenderMessages();
-            await RefreshActivePeerPresenceAsync();
         }
         catch (Exception ex) { ShowStatus(ex.Message); }
     }
@@ -1164,30 +1345,62 @@ public partial class MainWindow : Window
         if (e.Key == Key.Enter) SendMsgBtn_Click(sender, e);
     }
 
+    private void MessageInputBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_activeConv != null)
+        {
+            _chatDrafts[_activeConv.Id] = MessageInputBox.Text;
+            _realtime?.SendTyping(!string.IsNullOrWhiteSpace(MessageInputBox.Text));
+        }
+    }
+
     private async void SendMsgBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_activeConv == null) return;
+        var convId = _activeConv.Id;
         var text = MessageInputBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(text)) return;
         MessageInputBox.Clear();
+        _chatDrafts.Remove(convId);
+        _realtime?.SendTyping(false);
 
         try
         {
             if (_editingMsg != null)
             {
-                await _cloud.EditMessageAsync(_editingMsg.Id, text);
+                var editId = _editingMsg.Id;
+                _editingMsg.Body = text;
+                _editingMsg.EditedAt = DateTimeOffset.UtcNow.ToString("O");
                 ClearComposerContext();
+                RenderMessages();
+                await _cloud.EditMessageAsync(editId, text);
             }
             else
             {
+                var replyId = _replyingTo?.Id;
+                var sched = _scheduledSendTime;
                 var exp = _activeConv.DisappearingSeconds ?? (_cloud.Prefs.DefaultDisappearingSeconds > 0 ? _cloud.Prefs.DefaultDisappearingSeconds : (int?)null);
-                await _cloud.SendTextMessageAsync(_activeConv.Id, text, _replyingTo?.Id, exp, _scheduledSendTime);
-                if (_scheduledSendTime != null) ShowStatus($"Message scheduled for {_scheduledSendTime.Value.LocalDateTime:HH:mm}.");
                 ClearComposerContext();
+
+                // Optimistic instant render so sending feels 0ms!
+                var optimistic = new ChatMessage
+                {
+                    Id = "opt_" + Guid.NewGuid().ToString("N"),
+                    ConversationId = convId,
+                    SenderId = _cloud.CurrentUserId ?? "",
+                    Body = text,
+                    MessageType = "text",
+                    CreatedAt = DateTimeOffset.UtcNow.ToString("O"),
+                    ReplyToId = replyId,
+                    ScheduledFor = sched?.ToUniversalTime().ToString("O")
+                };
+                _activeMessages.Add(optimistic);
+                RenderMessages();
+
+                await _cloud.SendTextMessageAsync(convId, text, replyId, exp, sched);
+                if (sched != null) ShowStatus($"Message scheduled for {sched.Value.LocalDateTime:HH:mm}.");
             }
-            _activeMessages = await _cloud.FetchMessagesAsync(_activeConv.Id);
-            _lastSeenMsgId = _activeMessages.LastOrDefault()?.Id;
-            RenderMessages();
+            _ = RefreshActiveConversationSilentAsync(convId);
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "Spectre Social"); }
     }
@@ -1845,6 +2058,25 @@ public partial class MainWindow : Window
 
     // ─────────────────────────── VISUAL & FORMAT HELPERS ───────────────────────────
 
+    private static BitmapImage? GetCachedImage(string url, int decodeWidth = 96)
+    {
+        var key = $"{url}|{decodeWidth}";
+        if (ImageCache.TryGetValue(key, out var existing)) return existing;
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri(url, UriKind.Absolute);
+            bmp.DecodePixelWidth = decodeWidth;
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            bmp.EndInit();
+            ImageCache[key] = bmp;
+            return bmp;
+        }
+        catch { return null; }
+    }
+
     private static Border BuildAvatarCircle(string? url, string fallbackLabel, double size)
     {
         var circle = new Border
@@ -1859,13 +2091,12 @@ public partial class MainWindow : Window
         };
         if (!string.IsNullOrWhiteSpace(url))
         {
-            try
+            var bmp = GetCachedImage(url, (int)Math.Max(64, size * 2));
+            if (bmp != null)
             {
-                var img = new Image { Source = new BitmapImage(new Uri(url)), Stretch = Stretch.UniformToFill };
-                circle.Child = img;
+                circle.Child = new Image { Source = bmp, Stretch = Stretch.UniformToFill };
                 return circle;
             }
-            catch { }
         }
         var ch = string.IsNullOrWhiteSpace(fallbackLabel) ? "S" : fallbackLabel.Trim()[0].ToString().ToUpperInvariant();
         circle.Child = new TextBlock

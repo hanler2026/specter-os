@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -14,6 +15,7 @@ public sealed class SpectreCloudClient
 
     private readonly HttpClient _http;
     private readonly string _dataDir;
+    private readonly string _cacheDir;
     private readonly string _sessionPath;
     private readonly string _prefsPath;
     private readonly string _mediaDir;
@@ -30,15 +32,44 @@ public sealed class SpectreCloudClient
 
     public SpectreCloudClient()
     {
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            EnableMultipleHttp2Connections = true
+        };
+        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
         _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpectreSocial");
+        _cacheDir = Path.Combine(_dataDir, "Cache");
         _mediaDir = Path.Combine(_dataDir, "Media");
         Directory.CreateDirectory(_dataDir);
+        Directory.CreateDirectory(_cacheDir);
         Directory.CreateDirectory(_mediaDir);
         _sessionPath = Path.Combine(_dataDir, "session.json");
         _prefsPath = Path.Combine(_dataDir, "prefs.json");
         LoadSession();
         LoadPrefs();
+    }
+
+    public T? ReadCache<T>(string key)
+    {
+        try
+        {
+            var path = Path.Combine(_cacheDir, $"{CurrentUserId ?? "anon"}_{key}.json");
+            if (!File.Exists(path)) return default;
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(path));
+        }
+        catch { return default; }
+    }
+
+    public void WriteCache<T>(string key, T value)
+    {
+        try
+        {
+            var path = Path.Combine(_cacheDir, $"{CurrentUserId ?? "anon"}_{key}.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(value));
+        }
+        catch { }
     }
 
     // ─────────────────────────── SESSION & PREFS ───────────────────────────
@@ -334,7 +365,8 @@ public sealed class SpectreCloudClient
     public async Task<UserProfile> FetchMyProfileAsync()
     {
         if (!IsSignedIn) throw new Exception("Not signed in.");
-        await RequestAsync("/rest/v1/rpc/spectre_check_account_status", HttpMethod.Post, new { });
+        // Run status check asynchronously without blocking profile load
+        _ = RequestAsync("/rest/v1/rpc/spectre_check_account_status", HttpMethod.Post, new { });
         var (code, text) = await RequestAsync(
             $"/rest/v1/profiles?id=eq.{CurrentUserId}&select=id,username,display_name,about,avatar_url,phone_number,show_activity,last_seen_at,show_read_receipts,account_status,dormant_at,reactivate_at,deletion_requested_at,show_online_status,show_last_seen,show_chat_read_receipts,show_moment_views,username_changed_at");
         if (code < 200 || code >= 300)
@@ -342,7 +374,9 @@ public sealed class SpectreCloudClient
         using var doc = JsonDocument.Parse(text);
         if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
             throw new Exception("Profile not found.");
-        return ParseProfile(doc.RootElement[0]);
+        var profile = ParseProfile(doc.RootElement[0]);
+        WriteCache("profile", profile);
+        return profile;
     }
 
     public async Task UpdateProfileAsync(string displayName, string about, string phoneNumber)
@@ -814,12 +848,17 @@ public sealed class SpectreCloudClient
                 LikedByMe = GetBool(o, "liked_by_me"),
                 ViewedByMe = GetBool(o, "viewed_by_me")
             };
-            if (!string.IsNullOrWhiteSpace(m.MediaUrl))
-            {
-                try { m.SignedMediaUrl = await CreateSignedUrlAsync("spectre-moments", m.MediaUrl); } catch { }
-            }
             list.Add(m);
         }
+        // Resolve all Moment media signed URLs in PARALLEL instead of sequentially!
+        var signTasks = list
+            .Where(m => !string.IsNullOrWhiteSpace(m.MediaUrl))
+            .Select(async m =>
+            {
+                try { m.SignedMediaUrl = await CreateSignedUrlAsync("spectre-moments", m.MediaUrl!); } catch { }
+            });
+        await Task.WhenAll(signTasks);
+        WriteCache("moments", list);
         return list;
     }
 
