@@ -24,6 +24,9 @@ Apply the scripts in this order when creating a fresh database:
 14. `013_spectre_notifications_support_admin_updates.sql`
 15. `014_spectre_security_privacy_requests.sql`
 16. `015_latest_support_messages.sql`
+17. `016_admin_users_email_type.sql`
+
+Migration 016 was applied through the Management API on 16 December 2026. It casts the Admin user list email result to the declared PostgreSQL text type. The admin check and grants were verified. Refreshing Users with All selected in Admin 1.3.0 on the phone replaced the error with user rows. No stored account values changed.
 
 Migration 015 was applied through the Management API on 16 December 2026 after comparing the live function bodies with migration 013. It keeps the latest 100 Social or 150 Admin messages per thread, in chronological order. Both previews can use the prior RPCs. On staging with 151 sequential messages, check that Social sees 52–151 and Admin sees 2–151. Check empty and short threads too. The live function bodies and grants were verified after deployment.
 

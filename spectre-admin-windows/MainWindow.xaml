@@ -1,0 +1,126 @@
+<Window x:Class="SpectreAdmin.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Spectre Admin — Command Center"
+        Width="1360" Height="840"
+        MinWidth="1020" MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgPrimary}"
+        WindowStyle="None"
+        ResizeMode="CanResize">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+    </WindowChrome.WindowChrome>
+
+    <Grid Background="{StaticResource BgPrimary}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="42"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Custom Titlebar -->
+        <Grid Grid.Row="0" Background="{StaticResource BgSurface}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                <Image Source="pack://application:,,,/Assets/spectre_logo.png" Width="22" Height="22" Margin="0,0,9,0"/>
+                <TextBlock Text="SPECTRE ADMIN" Foreground="{StaticResource GoldBrush}" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center"/>
+                <TextBlock x:Name="HeaderRoleText" Text="  |  COMMAND CENTER v1.4" Foreground="{StaticResource TextMuted}" FontSize="10.5" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock x:Name="StatusBanner" Grid.Column="1" Foreground="{StaticResource GoldBrush}" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button Content="—" Width="44" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="MinBtn_Click"/>
+                <Button Content="□" Width="44" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="MaxBtn_Click"/>
+                <Button Content="✕" Width="46" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="CloseBtn_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ADMIN SIGN-IN GATE -->
+        <Grid x:Name="AuthPanel" Grid.Row="1" Background="{StaticResource BgPrimary}" Visibility="Visible">
+            <Border Width="430" VerticalAlignment="Center" HorizontalAlignment="Center" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1" CornerRadius="20" Padding="32">
+                <StackPanel>
+                    <Image Source="pack://application:,,,/Assets/spectre_logo.png" Width="62" Height="62" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <TextBlock Text="SPECTRE ADMIN" Foreground="{StaticResource GoldBrush}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Authorized Administrators Only" Foreground="{StaticResource TextMuted}" FontSize="12.5" HorizontalAlignment="Center" Margin="0,4,0,22"/>
+
+                    <TextBlock Text="ADMIN EMAIL" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,5"/>
+                    <TextBox x:Name="EmailBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,12"/>
+                    <TextBlock Text="PASSWORD" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,5"/>
+                    <PasswordBox x:Name="PassBox" Style="{StaticResource SpectrePassword}" Margin="0,0,0,18" KeyDown="PassBox_KeyDown"/>
+                    <Button x:Name="SignInBtn" Content="Authenticate Command Center" Style="{StaticResource GoldButton}" Height="42" Click="SignInBtn_Click"/>
+                    <TextBlock x:Name="AuthErrorText" Foreground="{StaticResource DangerRed}" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- MAIN COMMAND CENTER SHELL -->
+        <Grid x:Name="AdminShell" Grid.Row="1" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar -->
+            <Border Grid.Column="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,1,0">
+                <DockPanel Margin="0,12,0,14">
+                    <StackPanel DockPanel.Dock="Bottom" Margin="12,0,12,0">
+                        <TextBlock x:Name="AdminIdentityText" Text="" Foreground="{StaticResource TextMuted}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="4,0,4,8"/>
+                        <Button Content="Refresh All" Style="{StaticResource GlassButton}" Margin="0,0,0,8" Click="RefreshAllBtn_Click"/>
+                        <Button Content="Sign Out" Style="{StaticResource DangerButton}" Click="SignOutBtn_Click"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="SidebarNavPanel"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <!-- Main Content Area -->
+            <Border Grid.Column="1" Background="{StaticResource BgPrimary}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Grid>
+                    <!-- Standard Scrollable Module Canvas -->
+                    <ScrollViewer x:Name="ModuleScroll" VerticalScrollBarVisibility="Auto" Padding="28,22">
+                        <StackPanel x:Name="ModuleContentPanel" MaxWidth="980"/>
+                    </ScrollViewer>
+
+                    <!-- Dedicated 2-Pane Support Inbox -->
+                    <Grid x:Name="SupportInboxGrid" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="320"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" Padding="12">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="CLIENT SUPPORT THREADS" Foreground="{StaticResource GoldBrush}" FontSize="12" FontWeight="Bold" Margin="4,4,4,10"/>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="SupportThreadsPanel"/>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Grid Grid.Column="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="60"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="18,0">
+                                <TextBlock x:Name="SupportActivePeerText" Text="Select a client thread" Foreground="{StaticResource TextMain}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </Border>
+                            <ScrollViewer x:Name="SupportChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,14">
+                                <StackPanel x:Name="SupportMessagesPanel"/>
+                            </ScrollViewer>
+                            <Border Grid.Row="2" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,10">
+                                <DockPanel>
+                                    <Button Content="Send Reply" DockPanel.Dock="Right" Style="{StaticResource GoldButton}" Margin="8,0,0,0" Click="SendAdminReplyBtn_Click"/>
+                                    <TextBox x:Name="SupportReplyBox" Style="{StaticResource SpectreInput}" KeyDown="SupportReplyBox_KeyDown"/>
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

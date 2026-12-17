@@ -38,6 +38,10 @@ Thumbs.db
 /spectre-social/**/build/
 /spectre-admin/.gradle/
 /spectre-admin/**/build/
+/spectre-social-windows/bin/
+/spectre-social-windows/obj/
+/spectre-admin-windows/bin/
+/spectre-admin-windows/obj/
 
 # Supabase project credentials are ignored above. Version the SQL schema only.
 !supabase/

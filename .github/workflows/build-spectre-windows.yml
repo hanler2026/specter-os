@@ -1,0 +1,62 @@
+name: Build Spectre Social & Admin (Windows Native)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'spectre-social-windows/**'
+      - 'spectre-admin-windows/**'
+      - '.github/workflows/build-spectre-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-apps:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish Spectre Social (Windows Single-File)
+        run: |
+          dotnet publish spectre-social-windows/SpectreSocial.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-win/social
+
+      - name: Publish Spectre Admin (Windows Single-File)
+        run: |
+          dotnet publish spectre-admin-windows/SpectreAdmin.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-win/admin
+
+      - name: Rename release executables
+        shell: pwsh
+        run: |
+          Copy-Item "dist-win/social/SpectreSocial.exe" "dist-win/SpectreSocial-Windows-v2.0.0.exe" -Force
+          Copy-Item "dist-win/admin/SpectreAdmin.exe" "dist-win/SpectreAdmin-Windows-v1.4.0.exe" -Force
+
+      - name: Upload Windows Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: spectre-windows-native-apps
+          path: |
+            dist-win/SpectreSocial-Windows-v2.0.0.exe
+            dist-win/SpectreAdmin-Windows-v1.4.0.exe
+
+      - name: Publish Public Spectre Social Windows Release (for In-App Updater)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: spectre-social-win-v2.0.0
+          name: Spectre Social for Windows v2.0.0
+          body: |
+            Primary Native Windows Desktop Client for Spectre Social.
+            - Full 10-section Settings Hub & In-App Windows Updater
+            - Native Windows Voice Note recording & inline playback
+            - Group Chats, Chat Lock PIN with account password recovery, Archived & Filtered chats
+            - Scheduled Messages & Moments, Ghost Mode media, Disappearing Timers, Local Media Vault
+          files: dist-win/SpectreSocial-Windows-v2.0.0.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,300 @@
+<Window x:Class="SpectreSocial.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Spectre Social"
+        Width="1360" Height="840"
+        MinWidth="1020" MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgPrimary}"
+        AllowDrop="True"
+        KeyDown="Window_KeyDown"
+        WindowStyle="None"
+        ResizeMode="CanResize">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+    </WindowChrome.WindowChrome>
+
+    <Grid x:Name="RootGrid" Background="{StaticResource BgPrimary}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="42"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Custom Native Titlebar -->
+        <Grid Grid.Row="0" Background="{StaticResource BgSurface}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                <Image Source="pack://application:,,,/Assets/spectre_logo.png" Width="22" Height="22" Margin="0,0,9,0"/>
+                <TextBlock Text="SPECTRE SOCIAL" Foreground="{StaticResource GoldBrush}" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TitleSubText" Text="  |  WINDOWS NATIVE v2.0" Foreground="{StaticResource TextMuted}" FontSize="10.5" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock x:Name="StatusBanner" Grid.Column="1" Foreground="{StaticResource GoldBrush}" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button x:Name="ThemeQuickBtn" Content="Theme" Width="62" Height="42" Background="Transparent" Foreground="{StaticResource TextMuted}" BorderThickness="0" FontSize="11" Cursor="Hand" Click="ThemeQuickBtn_Click"/>
+                <Button Content="—" Width="44" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="MinBtn_Click"/>
+                <Button Content="□" Width="44" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="MaxBtn_Click"/>
+                <Button Content="✕" Width="46" Height="42" Background="Transparent" Foreground="{StaticResource TextMain}" BorderThickness="0" Click="CloseBtn_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Live Update Available Banner -->
+        <Border x:Name="UpdateBanner" Grid.Row="1" Background="#22F5B027" BorderBrush="{StaticResource GoldBrush}" BorderThickness="0,0,0,1" Padding="16,7" Visibility="Collapsed">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <Button x:Name="BannerUpdateBtn" Content="View Update" Style="{StaticResource GoldButton}" Padding="12,4" FontSize="11.5" Click="BannerUpdateBtn_Click"/>
+                    <Button Content="Dismiss" Style="{StaticResource GlassButton}" Padding="10,4" FontSize="11.5" Margin="8,0,0,0" Click="DismissUpdateBanner_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="UpdateBannerText" Text="A new Spectre Social for Windows update is available." Foreground="{StaticResource GoldBrush}" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <!-- AUTH OVERLAY -->
+        <Grid x:Name="AuthPanel" Grid.Row="2" Background="{StaticResource BgPrimary}" Visibility="Visible">
+            <Border Width="440" VerticalAlignment="Center" HorizontalAlignment="Center" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="20" Padding="32">
+                <StackPanel>
+                    <Image Source="pack://application:,,,/Assets/spectre_logo.png" Width="66" Height="66" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <TextBlock Text="SPECTRE SOCIAL" Foreground="{StaticResource GoldBrush}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="AuthSubtitle" Text="Sign in with your Spectre ID or email" Foreground="{StaticResource TextMuted}" FontSize="12.5" HorizontalAlignment="Center" Margin="0,4,0,20"/>
+
+                    <StackPanel x:Name="SignInForm">
+                        <TextBlock Text="USERNAME OR EMAIL" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,5"/>
+                        <TextBox x:Name="LoginIdBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,12"/>
+                        <TextBlock Text="PASSWORD" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,5"/>
+                        <PasswordBox x:Name="LoginPassBox" Style="{StaticResource SpectrePassword}" Margin="0,0,0,18" KeyDown="LoginPassBox_KeyDown"/>
+                        <Button x:Name="SignInBtn" Content="Sign In to Spectre" Style="{StaticResource GoldButton}" Height="42" Click="SignInBtn_Click"/>
+                        <Grid Margin="0,12,0,0">
+                            <Button Content="Create Spectre ID" HorizontalAlignment="Left" Style="{StaticResource GlassButton}" Click="SwitchToSignUp_Click"/>
+                            <Button Content="Forgot Password?" HorizontalAlignment="Right" Style="{StaticResource GlassButton}" Click="ForgotPassBtn_Click"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel x:Name="SignUpForm" Visibility="Collapsed">
+                        <TextBlock Text="DISPLAY NAME" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
+                        <TextBox x:Name="RegDisplayBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,10"/>
+                        <TextBlock Text="USERNAME (lowercase, . or _)" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
+                        <TextBox x:Name="RegUserBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,10"/>
+                        <TextBlock Text="EMAIL ADDRESS" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
+                        <TextBox x:Name="RegEmailBox" Style="{StaticResource SpectreInput}" Margin="0,0,0,10"/>
+                        <TextBlock Text="PASSWORD (min 6 chars)" Foreground="{StaticResource TextMuted}" FontSize="10.5" FontWeight="Bold" Margin="2,0,0,4"/>
+                        <PasswordBox x:Name="RegPassBox" Style="{StaticResource SpectrePassword}" Margin="0,0,0,16"/>
+                        <Button x:Name="SignUpBtn" Content="Claim Spectre ID" Style="{StaticResource GoldButton}" Height="42" Click="SignUpBtn_Click"/>
+                        <Button Content="Back to Sign In" Style="{StaticResource GlassButton}" Margin="0,10,0,0" Click="SwitchToSignIn_Click"/>
+                    </StackPanel>
+
+                    <TextBlock x:Name="AuthErrorText" Foreground="{StaticResource DangerRed}" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- DORMANT OVERLAY -->
+        <Grid x:Name="DormantPanel" Grid.Row="2" Background="{StaticResource BgPrimary}" Visibility="Collapsed">
+            <Border Width="470" VerticalAlignment="Center" HorizontalAlignment="Center" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1" CornerRadius="20" Padding="32">
+                <StackPanel>
+                    <TextBlock Text="ACCOUNT DORMANT" Foreground="{StaticResource GoldBrush}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="DormantMessageText" Text="Your Spectre account is currently hidden in dormant mode." Foreground="{StaticResource TextMain}" FontSize="13.5" TextWrapping="Wrap" TextAlignment="Center" Margin="0,14,0,22"/>
+                    <Button Content="Activate Account" Style="{StaticResource GoldButton}" Height="42" Click="ActivateAccountBtn_Click"/>
+                    <Button Content="Sign Out" Style="{StaticResource GlassButton}" Margin="0,10,0,0" Click="SignOutBtn_Click"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- MAIN 3-PANE DESKTOP SHELL -->
+        <Grid x:Name="MainShell" Grid.Row="2" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="82"/>
+                <ColumnDefinition x:Name="MiddlePaneCol" Width="340"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Navigation Rail -->
+            <Border Grid.Column="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,1,0">
+                <DockPanel Margin="0,10,0,12">
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <Button x:Name="NavSettings" Content="Settings" Style="{StaticResource RailButton}" Click="NavSettings_Click"/>
+                        <Button x:Name="NavSupport" Content="Support" Style="{StaticResource RailButton}" Click="NavSupport_Click"/>
+                        <Button x:Name="NavProfile" Content="Profile" Style="{StaticResource RailButton}" Click="NavProfile_Click"/>
+                    </StackPanel>
+                    <StackPanel>
+                        <Button x:Name="NavChats" Content="Chats" Style="{StaticResource RailButton}" Click="NavChats_Click"/>
+                        <Button x:Name="NavMoments" Content="Moments" Style="{StaticResource RailButton}" Click="NavMoments_Click"/>
+                        <Button x:Name="NavPeople" Content="People" Style="{StaticResource RailButton}" Click="NavPeople_Click"/>
+                        <Button x:Name="NavAlerts" Content="Alerts" Style="{StaticResource RailButton}" Click="NavAlerts_Click"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Middle List Pane -->
+            <Border x:Name="MiddlePane" Grid.Column="1" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header & Quick Action -->
+                    <StackPanel Grid.Row="0" Margin="14,14,14,8">
+                        <DockPanel>
+                            <Button x:Name="MiddleActionBtn" Content="+ Group" Style="{StaticResource GoldButton}" Padding="11,5" FontSize="11.5" DockPanel.Dock="Right" Click="MiddleActionBtn_Click"/>
+                            <TextBlock x:Name="MiddleTitle" Text="Chats" Foreground="{StaticResource TextMain}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBox x:Name="MiddleSearchBox" Style="{StaticResource SpectreInput}" Margin="0,10,0,0" ToolTip="Search (Ctrl+K)" TextChanged="MiddleSearchBox_TextChanged"/>
+                    </StackPanel>
+
+                    <!-- Filter Chips (for Chats) -->
+                    <ScrollViewer x:Name="ChatFilterBar" Grid.Row="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="14,0,14,8">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="ChipAll" Content="All" Style="{StaticResource FilterChip}" Click="ChatFilterChip_Click" Tag="all"/>
+                            <Button x:Name="ChipUnread" Content="Unread" Style="{StaticResource FilterChip}" Click="ChatFilterChip_Click" Tag="unread"/>
+                            <Button x:Name="ChipPinned" Content="Pinned" Style="{StaticResource FilterChip}" Click="ChatFilterChip_Click" Tag="pinned"/>
+                            <Button x:Name="ChipGroups" Content="Groups" Style="{StaticResource FilterChip}" Click="ChatFilterChip_Click" Tag="groups"/>
+                            <Button x:Name="ChipArchived" Content="Archived" Style="{StaticResource FilterChip}" Click="ChatFilterChip_Click" Tag="archived"/>
+                            <Button x:Name="ChipLocked" Content="Locked" Style="{StaticResource FilterChip}" Click="ChatFilterChip_Click" Tag="locked"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="10,4,10,12">
+                        <StackPanel x:Name="MiddleListPanel"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- Right Workspace Pane -->
+            <Border Grid.Column="2" Background="{StaticResource BgPrimary}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Grid>
+                    <!-- Empty State -->
+                    <StackPanel x:Name="EmptyWorkspace" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Visible">
+                        <Image Source="pack://application:,,,/Assets/spectre_logo.png" Width="74" Height="74" Opacity="0.88" Margin="0,0,0,14"/>
+                        <TextBlock Text="SPECTRE SOCIAL" Foreground="{StaticResource GoldBrush}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Select a conversation, explore Moments, or open Settings." Foreground="{StaticResource TextMuted}" FontSize="13" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Tip: Drag &amp; drop any file into a chat, or press Ctrl+K to search." Foreground="{StaticResource TextMuted}" FontSize="11.5" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- CHAT THREAD VIEW -->
+                    <Grid x:Name="ChatWorkspace" Visibility="Collapsed" AllowDrop="True" Drop="ChatWorkspace_Drop">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="66"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Chat Header -->
+                        <Border Grid.Row="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="18,0">
+                            <DockPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <Button x:Name="ChatInfoBtn" Content="Info" Style="{StaticResource GlassButton}" Margin="0,0,8,0" Click="ChatInfoBtn_Click"/>
+                                    <Button x:Name="ChatSelectModeBtn" Content="Select" Style="{StaticResource GlassButton}" Margin="0,0,8,0" Click="ChatSelectModeBtn_Click"/>
+                                    <Button x:Name="ChatMenuBtn" Content="Options ▾" Style="{StaticResource GlassButton}" Click="ChatMenuBtn_Click"/>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center" Cursor="Hand" MouseLeftButtonUp="ChatHeader_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="ChatPeerTitle" Text="Conversation" Foreground="{StaticResource TextMain}" FontSize="15.5" FontWeight="Bold"/>
+                                        <TextBlock x:Name="ChatTimerBadge" Text="" Foreground="{StaticResource GoldBrush}" FontSize="11" FontWeight="Bold" Margin="10,3,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="ChatPeerSub" Text="" Foreground="{StaticResource TextMuted}" FontSize="11.5"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Multi-Select Action Bar -->
+                        <Border x:Name="MultiSelectBar" Grid.Row="1" Background="#22F5B027" BorderBrush="{StaticResource GoldBrush}" BorderThickness="0,0,0,1" Padding="16,8" Visibility="Collapsed">
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                    <Button Content="Copy Selected" Style="{StaticResource GlassButton}" Margin="0,0,8,0" Click="CopySelectedMsgs_Click"/>
+                                    <Button Content="Delete for Me" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="DeleteSelectedMsgs_Click"/>
+                                    <Button Content="Done" Style="{StaticResource GoldButton}" Click="ExitSelectMode_Click"/>
+                                </StackPanel>
+                                <TextBlock x:Name="MultiSelectCountText" Text="0 messages selected" Foreground="{StaticResource GoldBrush}" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Message Stream -->
+                        <ScrollViewer x:Name="ChatScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="20,16">
+                            <StackPanel x:Name="MessagesPanel"/>
+                        </ScrollViewer>
+
+                        <!-- Reply / Edit / Schedule / Recording Banner -->
+                        <Border x:Name="ComposerContextBanner" Grid.Row="3" Background="{StaticResource BgElevated}" BorderBrush="{StaticResource GoldBrush}" BorderThickness="3,0,0,0" Padding="14,7" Margin="16,0,16,4" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button Content="Cancel" DockPanel.Dock="Right" Style="{StaticResource GlassButton}" Padding="10,4" Click="CancelContextBtn_Click"/>
+                                <TextBlock x:Name="ComposerContextText" Foreground="{StaticResource TextMain}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Rich Chat Composer -->
+                        <Border Grid.Row="4" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Content="Attach" Style="{StaticResource GlassButton}" Margin="0,0,6,0" ToolTip="Attach image, audio, or document" Click="AttachFileBtn_Click"/>
+                                <Button x:Name="VoiceRecBtn" Grid.Column="1" Content="Voice" Style="{StaticResource GlassButton}" Margin="0,0,6,0" ToolTip="Record voice note" Click="VoiceRecBtn_Click"/>
+                                <Button x:Name="GhostToggleBtn" Grid.Column="2" Content="Ghost: OFF" Style="{StaticResource GlassButton}" Margin="0,0,6,0" ToolTip="Send next attachment in Ghost Mode (one-time view)" Click="GhostToggleBtn_Click"/>
+                                <Button x:Name="ScheduleMsgBtn" Grid.Column="3" Content="Schedule" Style="{StaticResource GlassButton}" Margin="0,0,8,0" ToolTip="Schedule message for later" Click="ScheduleMsgBtn_Click"/>
+                                <TextBox x:Name="MessageInputBox" Grid.Column="4" Style="{StaticResource SpectreInput}" Margin="0,0,8,0" AcceptsReturn="False" KeyDown="MessageInputBox_KeyDown"/>
+                                <Button Grid.Column="5" Content="Send" Style="{StaticResource GoldButton}" Padding="20,9" Click="SendMsgBtn_Click"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- MOMENTS WORKSPACE -->
+                    <ScrollViewer x:Name="MomentsWorkspace" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="24,18">
+                        <StackPanel x:Name="MomentsFeedPanel" MaxWidth="760"/>
+                    </ScrollViewer>
+
+                    <!-- DEDICATED SETTINGS HUB WORKSPACE -->
+                    <Grid x:Name="SettingsWorkspace" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="230"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" Padding="12,16">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="SettingsNavPanel"/>
+                            </ScrollViewer>
+                        </Border>
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,22">
+                            <StackPanel x:Name="SettingsContentPanel" MaxWidth="740"/>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- SUPPORT WORKSPACE -->
+                    <Grid x:Name="SupportWorkspace" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="64"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="20,0">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Spectre Support" Foreground="{StaticResource GoldBrush}" FontSize="16" FontWeight="Bold"/>
+                                <TextBlock Text="Direct encrypted channel to the Spectre Admin team" Foreground="{StaticResource TextMuted}" FontSize="11.5"/>
+                            </StackPanel>
+                        </Border>
+                        <ScrollViewer x:Name="SupportScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,16">
+                            <StackPanel x:Name="SupportMessagesPanel"/>
+                        </ScrollViewer>
+                        <Border Grid.Row="2" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,10">
+                            <DockPanel>
+                                <Button Content="Send" DockPanel.Dock="Right" Style="{StaticResource GoldButton}" Padding="18,9" Margin="8,0,0,0" Click="SendSupportBtn_Click"/>
+                                <TextBox x:Name="SupportInputBox" Style="{StaticResource SpectreInput}" KeyDown="SupportInputBox_KeyDown"/>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
